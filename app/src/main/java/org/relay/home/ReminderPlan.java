@@ -21,15 +21,19 @@ final class ReminderPlan {
     }
     /** First valid occurrence at or after lower. Never infer alerts from provider events. */
     static long occurrence(OrganiserStore.Entry e,ZoneId zone,long lower,Set<String> eventAlerts){
+        return occurrence(e,zone,lower,eventAlerts,null);
+    }
+    private static long occurrence(OrganiserStore.Entry e,ZoneId zone,long lower,Set<String> eventAlerts,LocalDateTime delivered){
         if(!eligible(e,eventAlerts))return NONE;
         try{
             LocalDateTime first=LocalDateTime.parse(e.when);
             if(e.kind==OrganiserStore.Kind.REMINDER||e.kind==OrganiserStore.Kind.EVENT){
                 long at=OrganiserPlan.calendarMillis(first,zone);
-                return at>=lower?at:NONE;
+                return at>=lower&&(delivered==null||first.isAfter(delivered))?at:NONE;
             }
             LocalDate start=Instant.ofEpochMilli(lower).atZone(zone).toLocalDate();
             LocalDate day=start.isBefore(first.toLocalDate())?first.toLocalDate():start;
+            if(delivered!=null&&day.isBefore(delivered.toLocalDate()))day=delivered.toLocalDate();
             if(e.kind==OrganiserStore.Kind.EVENT_WEEKLY){
                 long days=ChronoUnit.DAYS.between(first.toLocalDate(),day);
                 day=day.plusDays((7-days%7)%7);
@@ -39,6 +43,7 @@ final class ReminderPlan {
             for(int i=0;i<400;i+=step,day=day.plusDays(step)){
                 if(!OrganiserPlan.occurs(e,day))continue;
                 LocalDateTime local=day.atTime(first.toLocalTime());
+                if(delivered!=null&&!local.isAfter(delivered))continue;
                 if(zone.getRules().getValidOffsets(local).size()!=1)continue;
                 long at=OrganiserPlan.calendarMillis(local,zone);
                 if(at>=lower)return at;
@@ -50,10 +55,14 @@ final class ReminderPlan {
         return next(all,zone,now,pending,Collections.emptySet());
     }
     static long next(List<OrganiserStore.Entry> all,ZoneId zone,long now,long pending,Set<String> eventAlerts){
+        return next(all,zone,now,pending,eventAlerts,Collections.emptyMap());
+    }
+    static long next(List<OrganiserStore.Entry> all,ZoneId zone,long now,long pending,Set<String> eventAlerts,Map<String,LocalDateTime> marks){
         long best=NONE;
         for(OrganiserStore.Entry e:all){
-            long at=occurrence(e,zone,now+1,eventAlerts);
-            if(pending!=NONE&&pending<=now&&now-pending<=MAX_LATE&&occurrence(e,zone,pending,eventAlerts)==pending)at=pending;
+            LocalDateTime mark=marks.get(e.id);
+            long at=occurrence(e,zone,now+1,eventAlerts,mark);
+            if(pending!=NONE&&pending<=now&&now-pending<=MAX_LATE&&occurrence(e,zone,pending,eventAlerts,mark)==pending)at=pending;
             if(at!=NONE&&(best==NONE||at<best))best=at;
         }
         return best;
@@ -62,13 +71,56 @@ final class ReminderPlan {
         return due(all,zone,expected,now,Collections.emptySet());
     }
     static int due(List<OrganiserStore.Entry> all,ZoneId zone,long expected,long now,Set<String> eventAlerts){
-        if(expected==NONE||now<expected||now-expected>MAX_LATE)return 0;
-        int count=0;
+        return dueOccurrences(all,zone,expected,now,eventAlerts,Collections.emptyMap()).size();
+    }
+    /** Coalesce late occurrences per record, marking through the last due local time. */
+    static Map<String,LocalDateTime> dueOccurrences(List<OrganiserStore.Entry> all,ZoneId zone,long expected,long now,Set<String> eventAlerts,Map<String,LocalDateTime> marks){
+        Map<String,LocalDateTime> due=new TreeMap<>();
+        if(expected==NONE||now<expected||now-expected>MAX_LATE)return due;
         for(OrganiserStore.Entry e:all){
-            long at=occurrence(e,zone,expected,eventAlerts);
-            if(at!=NONE&&at<=now)count++;
+            LocalDateTime mark=marks.get(e.id);
+            long at=occurrence(e,zone,expected,eventAlerts,mark);
+            // A 24h interval can contain two daily occurrences at a DST transition.
+            for(int i=0;i<3&&at!=NONE&&at<=now;i++){
+                LocalDateTime local=Instant.ofEpochMilli(at).atZone(zone).toLocalDateTime();
+                due.put(e.id,local);
+                at=occurrence(e,zone,at+1,eventAlerts,local);
+            }
         }
-        return count;
+        return due;
+    }
+    /** Durable, compact high-water marks. Retain IDs even if a record is removed.
+     * Earlier times for an already-delivered ID are suppressed; use a new record
+     * for an intentionally earlier appointment. No clock-based pruning. */
+    static final class Ledger {
+        private static final int LIMIT=20000;
+        static Map<String,LocalDateTime> decode(String raw){
+            Map<String,LocalDateTime> map=new TreeMap<>();
+            if(raw.isEmpty())return map;
+            if(raw.length()>2000000)throw new IllegalArgumentException("Alert ledger too large");
+            for(String line:raw.split("\\n",-1)){
+                String[] parts=line.split("\\|",-1);
+                if(parts.length!=2||!UUID.fromString(parts[0]).toString().equals(parts[0])||map.put(parts[0],LocalDateTime.parse(parts[1]))!=null||map.size()>LIMIT)
+                    throw new IllegalArgumentException("Invalid alert ledger");
+            }
+            return map;
+        }
+        static String encode(Map<String,LocalDateTime> marks){
+            if(marks.size()>LIMIT)throw new IllegalArgumentException("Alert ledger full");
+            StringJoiner out=new StringJoiner("\n");
+            for(Map.Entry<String,LocalDateTime> e:new TreeMap<>(marks).entrySet())out.add(e.getKey()+"|"+e.getValue());
+            return out.toString();
+        }
+        static Map<String,LocalDateTime> advance(Map<String,LocalDateTime> before,Map<String,LocalDateTime> due){
+            Map<String,LocalDateTime> result=new TreeMap<>(before);
+            due.forEach((id,at)->result.merge(id,at,(a,b)->a.isAfter(b)?a:b));
+            return result;
+        }
+        static boolean stillEligible(OrganiserStore.Entry e,LocalDateTime occurrence,Set<String> eventAlerts){
+            if(!eligible(e,eventAlerts))return false;
+            try{return OrganiserPlan.occurs(e,occurrence.toLocalDate())&&OrganiserPlan.occurrence(e,occurrence.toLocalDate()).equals(occurrence);}
+            catch(RuntimeException ex){return false;}
+        }
     }
     private ReminderPlan(){}
 }
