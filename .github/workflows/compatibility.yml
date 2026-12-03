@@ -40,6 +40,12 @@ jobs:
           gradle-version: '8.9'
       - name: Compile candidate and run Android lint
         run: gradle --no-daemon -PcompatMinSdk=${{ matrix.minSdk }} :app:assembleDebug :app:lintDebug
+      - name: Print lint findings
+        if: always()
+        shell: bash
+        run: |
+          report=app/build/reports/lint-results-debug.txt
+          if [[ -f "$report" ]]; then cat "$report"; fi
       - name: Preserve lint evidence
         if: always()
         uses: actions/upload-artifact@v4
