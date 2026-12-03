@@ -54,7 +54,7 @@ public class MailCaptureTest {
             check(store.list().size()==6,"each destination retains its own record");
         }finally{
             try(var paths=java.nio.file.Files.walk(directory)){
-                for(java.nio.file.Path p:paths.sorted(java.util.Comparator.reverseOrder()).toList())java.nio.file.Files.deleteIfExists(p);
+                for(java.nio.file.Path temporaryFile:paths.sorted(java.util.Comparator.reverseOrder()).toList())java.nio.file.Files.deleteIfExists(temporaryFile);
             }
         }
         System.out.println("Mail capture: "+passed+" checks passed");
