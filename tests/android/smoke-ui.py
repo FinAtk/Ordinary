@@ -14,20 +14,20 @@ def find(xml, label, clickable=False):
     nodes = ET.fromstring(xml).iter("node")
     return next((n for n in nodes if n.get("package") == pkg
                  and (not clickable or n.get("clickable") == "true")
-                 and (n.get("text") == label or n.get("content-desc") == label
+                 and (n.get("text") == label or (n.get("class") == "android.widget.Button" and (n.get("text") or "").casefold() == label.casefold()) or n.get("content-desc") == label
                       or (n.get("content-desc") or "").startswith(label + ", "))), None)
-def wait_for(label, attempts=8, clickable=False):
+def wait_for(label, attempts=8, clickable=False, dialog_gone=False, edit_text=False):
     for _ in range(attempts):
         try:
             xml = dump()
             node = find(xml, label, clickable)
-            if node is not None:
+            if node is not None and (not edit_text or node.get("class") == "android.widget.EditText") and (not dialog_gone or find(xml,"Capture shared text?") is None):
                 return xml, node
         except (subprocess.SubprocessError, ET.ParseError):
             pass
         time.sleep(1)
     raise AssertionError("Ordinary UI did not show " + label)
-def tap_and_verify(label, source, destination):
+def tap_and_verify(label, source, destination, dialog_gone=False, edit_text=False):
     # API 35 first-launch configuration changes can recreate the input window.
     # Retry a dropped tap only while the original screen is still visible.
     for attempt in range(3):
@@ -36,7 +36,7 @@ def tap_and_verify(label, source, destination):
         assert x2 > x1 and y2 > y1, "Invalid tap bounds"
         adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
         try:
-            wait_for(destination, attempts=3)
+            wait_for(destination, attempts=3, dialog_gone=dialog_gone, edit_text=edit_text)
             return
         except AssertionError:
             xml = dump()
@@ -69,20 +69,20 @@ if stage == "initial":
     adb("shell","am","force-stop",pkg)
     share("OrdinarySmokeCapture")
     save("share-cold-review","Review")
-    tap_and_verify("Review","Capture shared text?","OrdinarySmokeCapture")
+    tap_and_verify("Review","Capture shared text?","OrdinarySmokeCapture", dialog_gone=True, edit_text=True)
     save("share-accepted","OrdinarySmokeCapture")
     share("OrdinarySmokeReplacement")
     save("share-warm-replace","Replace and review")
-    tap_and_verify("Cancel","Capture shared text?","OrdinarySmokeCapture")
+    tap_and_verify("Cancel","Capture shared text?","OrdinarySmokeCapture", dialog_gone=True, edit_text=True)
     save("share-cancelled","OrdinarySmokeCapture")
     share("OrdinarySmokeReplacement")
-    tap_and_verify("Replace and review","Capture shared text?","OrdinarySmokeReplacement")
+    tap_and_verify("Replace and review","Capture shared text?","OrdinarySmokeReplacement", dialog_gone=True, edit_text=True)
     save("share-replaced","OrdinarySmokeReplacement")
     adb("shell","am","force-stop",pkg)
     share("OrdinarySmokeReplacement")
     # Sharing the same text after process death must not ask to replace it.
     save("share-persisted","Review")
-    tap_and_verify("Review","Capture shared text?","OrdinarySmokeReplacement")
+    tap_and_verify("Review","Capture shared text?","OrdinarySmokeReplacement", dialog_gone=True, edit_text=True)
     adb("shell","am","start","-W","-n",pkg+"/.HomeActivity","-a","android.intent.action.MAIN")
     save("share-return-home","Phone")
     print("PASS cold/warm share, explicit replacement, cancellation and persistence", flush=True)
