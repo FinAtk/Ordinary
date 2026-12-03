@@ -1,0 +1,75 @@
+name: Import Ordinary 0.8.5
+on:
+  push:
+    branches: [main]
+    paths: ['Ordinary-0.8.5-public-source.zip']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ordinary-initial-import
+  cancel-in-progress: false
+jobs:
+  import:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.publish.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Verify and extract prepared source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e app/build.gradle
+          echo '2df9c95ebf01b900f414595bc4088af053375a963509ce7639a036a566ad2f9f  Ordinary-0.8.5-public-source.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import pathlib, stat, zipfile
+          root = pathlib.Path.cwd()
+          with zipfile.ZipFile('Ordinary-0.8.5-public-source.zip') as z:
+              files = [i for i in z.infolist() if not i.is_dir()]
+              assert len(files) == 91, 'Unexpected archive size'
+              seen = set()
+              for i in files:
+                  p = pathlib.PurePosixPath(i.filename)
+                  assert not p.is_absolute() and '..' not in p.parts and '\\' not in i.filename and '.git' not in p.parts
+                  assert i.filename not in seen
+                  seen.add(i.filename)
+                  assert stat.S_IFMT(i.external_attr >> 16) in (0, stat.S_IFREG)
+                  if i.filename == '.github/workflows/ci.yml':
+                      continue
+                  assert not i.filename.startswith('.github/workflows/')
+                  dest = root / p
+                  assert not dest.exists() or i.filename == 'README.md', 'Unexpected existing file: ' + i.filename
+              for i in files:
+                  if i.filename == '.github/workflows/ci.yml':
+                      continue
+                  dest = root / i.filename
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  dest.write_bytes(z.read(i))
+          PY
+      - name: Publish baseline and initialise development branch
+        id: publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm -- Ordinary-0.8.5-public-source.zip
+          git add --all
+          git diff --cached --stat
+          git commit -m 'Import Ordinary 0.8.5 public source baseline'
+          git push origin HEAD:refs/heads/main
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if ! git ls-remote --exit-code --heads origin refs/heads/development/0.8.6 >/dev/null; then
+            git push origin HEAD:refs/heads/development/0.8.6
+          fi
+  build:
+    needs: import
+    uses: ./.github/workflows/ci.yml
+    with:
+      revision: ${{ needs.import.outputs.revision }}
