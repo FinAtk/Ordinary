@@ -38,8 +38,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Compile candidate and run Android lint
+      - name: Compile and lint against Android 15 (API 35) SDK, retaining the candidate minimum
         run: gradle --no-daemon -PcompatMinSdk=${{ matrix.minSdk }} :app:assembleDebug :app:lintDebug
+      - name: Verify APK SDK declarations
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/build/reports
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | tee app/build/reports/sdk-badging.txt
+          grep -Fx "sdkVersion:'${{ matrix.minSdk }}'" app/build/reports/sdk-badging.txt
+          grep -Fx "targetSdkVersion:'35'" app/build/reports/sdk-badging.txt
       - name: Print lint findings
         if: always()
         shell: bash
@@ -55,4 +63,5 @@ jobs:
             app/build/reports/lint-results-debug.html
             app/build/reports/lint-results-debug.xml
             app/build/reports/lint-results-debug.txt
+            app/build/reports/sdk-badging.txt
           if-no-files-found: warn
