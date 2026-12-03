@@ -55,6 +55,9 @@ jobs:
           api-level: ${{ matrix.api }}
           target: default
           arch: x86_64
+          # API 29 run 47133947372: Camera2 findCameraId NPE after missing front-facing camera warning.
+          # Preserve runner defaults; explicitly provide both software cameras on API 29 only.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim ${{ matrix.api == 29 && '-camera-back emulated -camera-front emulated' || '' }}
           disable-animations: true
           script: bash tests/android/install-smoke.sh
       - name: Retain test evidence
