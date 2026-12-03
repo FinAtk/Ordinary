@@ -107,7 +107,7 @@ if stage == "initial":
                     if node.get("package")!=pkg or node.get("enabled")!="true" or (node.get("clickable")!="true" and not native_item):
                         continue
                     if detail is None:
-                        matches=desc==label or desc.startswith(label+", ") or node.get("text")==label
+                        matches=desc==label or desc.startswith(label+", ") or node.get("text")==label or (node.get("class")=="android.widget.Button" and (node.get("text") or "").casefold()==label.casefold())
                     else:
                         matches=desc==label+", "+detail
                     if matches:
