@@ -57,3 +57,32 @@ if stage == "initial":
     save("back","Shopping")
     adb("shell","input","keyevent","KEYCODE_BACK")
     save("return","Phone")
+
+    # Use synthetic text only. Exercise cold and warm incoming SEND intents
+    # without granting any runtime permission or writing app-private files.
+    def share(value):
+        result=adb("shell","am","start","-W","-n",pkg+"/.HomeActivity",
+                   "-a","android.intent.action.SEND","-t","text/plain",
+                   "--es","android.intent.extra.TEXT",value)
+        assert "Status: ok" in result, result
+        wait_for("Capture shared text?")
+    adb("shell","am","force-stop",pkg)
+    share("OrdinarySmokeCapture")
+    save("share-cold-review","Review")
+    tap_and_verify("Review","Capture shared text?","OrdinarySmokeCapture")
+    save("share-accepted","OrdinarySmokeCapture")
+    share("OrdinarySmokeReplacement")
+    save("share-warm-replace","Replace and review")
+    tap_and_verify("Cancel","Capture shared text?","OrdinarySmokeCapture")
+    save("share-cancelled","OrdinarySmokeCapture")
+    share("OrdinarySmokeReplacement")
+    tap_and_verify("Replace and review","Capture shared text?","OrdinarySmokeReplacement")
+    save("share-replaced","OrdinarySmokeReplacement")
+    adb("shell","am","force-stop",pkg)
+    share("OrdinarySmokeReplacement")
+    # Sharing the same text after process death must not ask to replace it.
+    save("share-persisted","Review")
+    tap_and_verify("Review","Capture shared text?","OrdinarySmokeReplacement")
+    adb("shell","am","start","-W","-n",pkg+"/.HomeActivity","-a","android.intent.action.MAIN")
+    save("share-return-home","Phone")
+    print("PASS cold/warm share, explicit replacement, cancellation and persistence", flush=True)
