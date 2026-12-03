@@ -195,6 +195,19 @@ if stage == "initial":
             adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
             home()
             print("PASS Home/Phone reachable after dismissing external camera crash",flush=True)
+    # Safety regression: prove the visible Phone shortcut actually opens the
+    # ordinary phone screen after external app handoffs; then use the native
+    # dialler without entering a number or placing any call.
+    home()
+    tap_and_verify("Phone","Phone","Dial a number")
+    click("Dial a number")
+    wait_for("Open native dialler")
+    available=handlers("android.intent.action.DIAL")
+    assert available,"No native dialler handler in test emulator"
+    click("Open native dialler")
+    foreground(available)
+    home()
+    print("PASS Phone shortcut and native dialler reachable after camera handoffs",flush=True)
     camera_page()
     click("Choose camera application")
     save("camera-chooser","Use device default")
