@@ -10,14 +10,14 @@ Ordinary is an experimental open-source Android interaction environment for comm
 
 ## Status — 0.8.6 development branch
 
-This is pre-alpha software, not a replacement operating system or a production-ready phone. Independent Java checks, Android SDK compilation and installation/recovery smoke tests have passed on API 29 and 35 AOSP emulators (run 47032896540); physical phone validation remains outstanding. API 26 passes compilation/lint but its runtime smoke test did not pass. Keep a working native launcher and primary communications device available while testing.
+This is pre-alpha software, not a replacement operating system or a production-ready phone. Independent Java checks, Android SDK compilation and installation/recovery smoke tests have passed on API 29 and 35 AOSP emulators (run 47034648953); physical phone validation remains outstanding. API 26 passes compilation/lint; the runtime harness failed clearing logs before installation. No Android 8 runtime support claim. Keep a working native launcher and primary communications device available while testing.
 
 | Area | Current source capability |
 |---|---|
 | Home | Configurable ordered shortcuts, current-profile app directory, local Find |
 | People | Local directory, optional read-only Android contacts, native dialler and composer handoffs |
 | Organisation | Notes, local shopping list, recurring local events, timed reminder records, unified read-only device calendar with native composer |
-| Everyday tools | Camera/video and gallery handoffs; native offline calculator under validation on this branch |
+| Everyday tools | Camera/video and gallery handoffs; native offline calculator (SDK build and logic tests passed; calculator-specific runtime interaction pending) |
 | Files | User-selected imports, verified copies, export |
 | Attention | Optional message notification indicator; no notification suppression |
 | Domestic | Official Google Home app handoff; direct control pending |
@@ -46,7 +46,7 @@ Independent checks: `bash tests/run.sh` or `powershell -ExecutionPolicy Bypass -
 
 ## Roadmap and documentation
 
-See [roadmap](docs/ROADMAP.md), [design research](docs/DESIGN-RESEARCH.md), [design system](docs/DESIGN-SYSTEM.md), [native foundations](docs/NATIVE-FOUNDATIONS.md), [messaging](docs/MESSAGING.md), [domestic controls](docs/DOMESTIC-CONTROLS.md), and [0.8.5 changes](docs/CHANGES-0.8.5.md). Earlier design records are historical and may not reflect current implementation. See [contributing](CONTRIBUTING.md) and [security](SECURITY.md).
+See [development review](docs/reviews/2026-12-03.md), [roadmap](docs/ROADMAP.md), [design research](docs/DESIGN-RESEARCH.md), [design system](docs/DESIGN-SYSTEM.md), [native foundations](docs/NATIVE-FOUNDATIONS.md), [messaging](docs/MESSAGING.md), [domestic controls](docs/DOMESTIC-CONTROLS.md), and [0.8.5 changes](docs/CHANGES-0.8.5.md). Earlier design records are historical and may not reflect current implementation. See [contributing](CONTRIBUTING.md) and [security](SECURITY.md).
 
 ## Licence and acknowledgements
 
