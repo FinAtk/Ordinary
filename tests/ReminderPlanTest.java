@@ -41,6 +41,32 @@ public class ReminderPlanTest {
         check(ReminderPlan.due(List.of(daily),z,afterGap,afterGap+1000,Set.of())==0);
         check(ReminderPlan.next(List.of(daily.completed(true)),z,beforeGap,-1,Set.of(daily.id))==-1);
         check(ReminderPlan.next(List.of(a),z,first+1000,-1,Set.of())==-1);
+        // An occurrence is identified by record UUID and local wall-clock time.
+        var delivered=ReminderPlan.dueOccurrences(all,z,first,first,Set.of(),Map.of());
+        check(delivered.size()==1&&delivered.get(a.id).equals(LocalDateTime.parse(a.when)));
+        var marks=ReminderPlan.Ledger.advance(Map.of(),delivered);
+        var persisted=ReminderPlan.Ledger.decode(ReminderPlan.Ledger.encode(marks));
+        check(persisted.equals(marks));
+        check(ReminderPlan.next(all,z,now,-1,Set.of(),persisted)==now+120000);
+        check(ReminderPlan.dueOccurrences(all,z,first,first,Set.of(),persisted).isEmpty());
+        // Time-zone changes must not reissue the same floating local occurrence.
+        ZoneId perth=ZoneId.of("Australia/Perth");
+        long perthFirst=OrganiserPlan.calendarMillis(LocalDateTime.parse(a.when),perth);
+        check(ReminderPlan.next(List.of(a),perth,perthFirst-60000,-1,Set.of(),persisted)==-1);
+        var dailyMarks=ReminderPlan.dueOccurrences(List.of(daily),z,afterGap,afterGap,Set.of(daily.id),Map.of());
+        check(ReminderPlan.next(List.of(daily),z,beforeGap,-1,Set.of(daily.id),dailyMarks)==LocalDateTime.parse("2026-10-06T02:30").atZone(z).toInstant().toEpochMilli());
+        check(ReminderPlan.dueOccurrences(List.of(daily),z,afterGap,afterGap,Set.of(daily.id),dailyMarks).isEmpty());
+        check(ReminderPlan.Ledger.advance(dailyMarks,Map.of(daily.id,LocalDateTime.parse("2026-10-03T02:30"))).equals(dailyMarks));
+        check(ReminderPlan.Ledger.stillEligible(a,delivered.get(a.id),Set.of()));
+        check(!ReminderPlan.Ledger.stillEligible(a.completed(true),delivered.get(a.id),Set.of()));
+        check(!ReminderPlan.Ledger.stillEligible(daily,dailyMarks.get(daily.id),Set.of()));
+        check(ReminderPlan.Ledger.stillEligible(daily,dailyMarks.get(daily.id),Set.of(daily.id)));
+        var rescheduled=new OrganiserStore.Entry(a.id,a.kind,a.title,a.body,"2026-12-03T11:03","",false);
+        check(!ReminderPlan.Ledger.stillEligible(rescheduled,delivered.get(a.id),Set.of()));
+        check(ReminderPlan.next(List.of(rescheduled),z,now,-1,Set.of(),persisted)==now+180000);
+        check(ReminderPlan.Ledger.decode("").isEmpty());
+        boolean invalid=false;try{ReminderPlan.Ledger.decode("not-an-id|2026-12-03T11:01");}catch(RuntimeException expected){invalid=true;}check(invalid);
+        invalid=false;try{String encoded=ReminderPlan.Ledger.encode(marks);ReminderPlan.Ledger.decode(encoded+"\n"+encoded);}catch(RuntimeException expected){invalid=true;}check(invalid);
         StopwatchState s=new StopwatchState();check(!s.running());s.toggle(100);check(s.running()&&s.elapsed(2300)==2200);s.toggle(2300);check(!s.running()&&s.elapsed(5000)==2200);s.toggle(5000);check(s.elapsed(5900)==3100);s.reset();check(!s.running()&&s.elapsed(6000)==0);check(StopwatchState.format(3661234).equals("01:01:01.2"));
         System.out.println("Reminder and stopwatch checks: "+count);
     }
