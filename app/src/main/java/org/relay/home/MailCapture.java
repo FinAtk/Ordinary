@@ -19,8 +19,11 @@ final class MailCapture {
     static OrganiserStore.Entry seed(OrganiserStore.Kind kind,String text){
         if(text==null||text.trim().isEmpty()||text.length()>MAX_TEXT)throw new IllegalArgumentException("Enter selected correspondence (up to 50,000 characters).");
         switch(kind){
-            case NOTE: return OrganiserStore.create(kind,"",text,"","");
-            case EVENT: return OrganiserStore.create(kind,"",text,"","");
+            case NOTE: case TASK: case SHOPPING:
+                return OrganiserStore.create(kind,"",text,"","");
+            case EVENT: case REMINDER:
+                // Dates and titles require explicit user review; do not infer a deadline.
+                return OrganiserStore.create(kind,"",text,"","");
             case PARCEL: return OrganiserStore.create(kind,"",trackingSuggestion(text),"","OTHER");
             default: throw new IllegalArgumentException("Unsupported destination");
         }
