@@ -94,9 +94,17 @@ if stage == "initial":
         for direction in (1, -1, 1):
             for _ in range(12):
                 xml=dump()
-                for node in ET.fromstring(xml).iter("node"):
+                tree=ET.fromstring(xml)
+                parents={child:parent for parent in tree.iter() for child in parent}
+                for node in tree.iter("node"):
                     desc=node.get("content-desc") or ""
-                    if node.get("package")!=pkg or node.get("clickable")!="true":
+                    parent=parents.get(node)
+                    native_item=(node.get("resource-id")=="android:id/text1"
+                                 and node.get("class")=="android.widget.TextView"
+                                 and parent is not None
+                                 and parent.get("resource-id")=="android:id/select_dialog_listview"
+                                 and parent.get("package")==pkg and parent.get("enabled")=="true")
+                    if node.get("package")!=pkg or node.get("enabled")!="true" or (node.get("clickable")!="true" and not native_item):
                         continue
                     if detail is None:
                         matches=desc==label or desc.startswith(label+", ") or node.get("text")==label
