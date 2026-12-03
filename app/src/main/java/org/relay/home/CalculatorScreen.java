@@ -14,12 +14,12 @@ final class CalculatorScreen {
         input.setContentDescription("Calculation");input.setHint("0");input.setTextColor(RelayDesign.FG);input.setHintTextColor(RelayDesign.MUTED);input.setTextSize(27*scale);
         input.setBackground(RelayUi.surface(c,RelayDesign.SURFACE));input.setPadding(RelayUi.dp(c,12),RelayUi.dp(c,12),RelayUi.dp(c,12),RelayUi.dp(c,12));
         parent.addView(input,new LinearLayout.LayoutParams(-1,-2));
-        TextView result=new TextView(c);result.setTextColor(RelayDesign.FG);result.setTextSize(23*scale);result.setGravity(Gravity.END);result.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);result.setPadding(0,RelayUi.dp(c,12),0,RelayUi.dp(c,16));parent.addView(result);
+        TextView result=new TextView(c);result.setTextColor(RelayDesign.FG);result.setTextSize(30*scale);result.setFontFeatureSettings("tnum");result.setGravity(Gravity.END);result.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);result.setPadding(0,RelayUi.dp(c,12),0,RelayUi.dp(c,16));parent.addView(result);
         String[][] keys={{"C","(",")","⌫"},{"7","8","9","÷"},{"4","5","6","×"},{"1","2","3","−"},{"0",".","+","="}};
         for(String[] line:keys){LinearLayout row=new LinearLayout(c);row.setOrientation(LinearLayout.HORIZONTAL);for(String key:line){
-            TextView b=new TextView(c);b.setText(key);b.setGravity(Gravity.CENTER);b.setTextSize(22*scale);b.setTextColor(key.equals("=")?RelayDesign.ACCENT:RelayDesign.FG);
+            TextView b=new TextView(c);b.setText(key);b.setGravity(Gravity.CENTER);b.setTextSize(22*scale);b.setTextColor(key.equals("=")?RelayDesign.BG:RelayDesign.FG);b.setFontFeatureSettings("tnum");
             RelayUi.action(b,key.equals("⌫")?"Delete":key.equals("C")?"Clear":key.equals("=")?"Equals":key);
-            row.addView(b,new LinearLayout.LayoutParams(0,RelayUi.dp(c,58),1));
+            RelayUi.materialKey(b,key.equals("="));LinearLayout.LayoutParams keyParams=new LinearLayout.LayoutParams(0,RelayUi.dp(c,58),1);int margin=RelayUi.dp(c,3);keyParams.setMargins(margin,margin,margin,margin);row.addView(b,keyParams);
             b.setOnClickListener(v->{int start=Math.max(0,input.getSelectionStart()),end=Math.max(0,input.getSelectionEnd());int lo=Math.min(start,end),hi=Math.max(start,end);
                 if(key.equals("=")){try{String answer=CalculatorEngine.calculate(input.getText().toString());result.setText(answer);if(answer.length()<=160){input.setText(answer);input.setSelection(input.length());}}catch(IllegalArgumentException|ArithmeticException e){result.setText(e.getMessage()==null?"Cannot calculate":e.getMessage());}return;}
                 result.setText("");

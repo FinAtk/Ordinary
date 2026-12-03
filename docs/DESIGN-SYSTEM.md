@@ -13,3 +13,7 @@ The experience is soft, warm, calm and minimal. Retain stock Android security an
 4. Audit Thunderbird, Breezy Weather, Tasks.org and Aegis upstream builds/licences and security maintenance before any fork. Keep official applications until replacements meet equivalent reliability. Never handle financial credentials or re-sign proprietary apps.
 5. Add incoming share target and scoped imports; do not silently overwrite capture drafts.
 6. Google Home and HABITAT optional providers (see DOMESTIC-CONTROLS.md). No smart-home dependency for core operation.
+
+## 0.8.6-dev — material character
+
+A small, cached, deterministic grain tile varies the charcoal background by at most 3 sRGB channel levels. It stays stationary, opaque and non-interactive. Settings > Surface texture switches to a plain background. No animated noise, new dependencies, network or image assets. Shared page headings use a medium weight, slightly tighter tracking and a short sage datum rule; Home's existing spacing is preserved, and its clock uses tabular numerals. Calculator keys use very shallow tonal gradients, fine outlines and a sage equals key with dark text. Amber remains reserved for meaningful attention states. Contrast checks cover every grain level and key surface. Native external applications are unchanged. CI and physical appearance/accessibility/performance validation remain required; this is not a claim that those tests have passed.

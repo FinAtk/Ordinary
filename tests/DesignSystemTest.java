@@ -10,6 +10,13 @@ public class DesignSystemTest {
         }
         check(RelayDesign.contrast(0xff000000,0xffffffff)==21,"reference contrast black white");
         check(RelayDesign.contrast(RelayDesign.BG,RelayDesign.BG)==1,"identical colour contrast");
+        for(int delta=-RelayDesign.GRAIN;delta<=RelayDesign.GRAIN;delta++){
+            int textured=RelayDesign.grainColour(RelayDesign.BG,delta);
+            for(int fg:new int[]{RelayDesign.FG,RelayDesign.MUTED,RelayDesign.ACCENT,RelayDesign.ATTENTION})check(RelayDesign.contrast(fg,textured)>=4.5,"grain contrast "+delta+" / "+Integer.toHexString(fg));
+        }
+        check(RelayDesign.grainColour(RelayDesign.BG,100)==RelayDesign.grainColour(RelayDesign.BG,RelayDesign.GRAIN),"grain amplitude bounded");
+        check(RelayDesign.contrast(RelayDesign.BG,RelayDesign.ACCENT)>=4.5,"primary control contrast");
+        check(RelayDesign.contrast(RelayDesign.FG,RelayDesign.KEY_TOP)>=4.5&&RelayDesign.contrast(RelayDesign.FG,RelayDesign.KEY_BOTTOM)>=4.5,"key surface contrast");
         check(RelayDesign.TOUCH>=48,"minimum row height");
         check(RelayDesign.FIELD>=48,"minimum field height");
         check(RelayDesign.MARGIN>=16,"content margin");
