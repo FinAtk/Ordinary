@@ -171,7 +171,30 @@ if stage == "initial":
         else:
             wait_for("No compatible video camera. Try your selected camera app.")
             print("PASS no video handler: explicit fallback",flush=True)
-        home()
+        # AOSP Camera can crash after a successful external handoff. On API 29
+        # the retained hierarchy showed a system "Camera keeps stopping" modal,
+        # not missing Ordinary navigation. Close only that documented external
+        # crash dialog, then require the original Home assertion unchanged.
+        try:
+            home()
+        except AssertionError:
+            xml=dump()
+            nodes=list(ET.fromstring(xml).iter("node"))
+            modal=any(n.get("package")=="android" and n.get("text")=="Camera keeps stopping" for n in nodes)
+            close=next((n for n in nodes if n.get("package")=="android" and n.get("text")=="Close app"
+                        and n.get("enabled")=="true" and n.get("clickable")=="true"),None)
+            crashes=adb("logcat","-b","crash","-d")
+            if not modal or close is None or "Process: com.android.camera2," not in crashes:
+                raise
+            assert "Process: org.relay.home," not in crashes, "Ordinary crashed during camera handoff"
+            (out / (stage+"-external-camera-crash.xml")).write_text(xml)
+            (out / (stage+"-external-camera-crash.txt")).write_text(crashes)
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",close.get("bounds")))
+            assert x2>x1 and y2>y1,"Invalid external crash dialog bounds"
+            print("EXTERNAL CAMERA FAILURE: native camera crashed after handoff; validating user recovery, not camera capture",flush=True)
+            adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+            home()
+            print("PASS Home/Phone reachable after dismissing external camera crash",flush=True)
     camera_page()
     click("Choose camera application")
     save("camera-chooser","Use device default")
