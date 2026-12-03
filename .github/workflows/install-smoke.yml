@@ -59,7 +59,13 @@ jobs:
           # Preserve runner defaults; explicitly provide both software cameras on API 29 only.
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim ${{ matrix.api == 29 && '-camera-back emulated -camera-front emulated' || '' }}
           disable-animations: true
-          script: bash tests/android/install-smoke.sh
+          # API29 job 144585093289: Camera2 found both camera IDs without a
+          # fatal exception; the location permission activity blocked foreground.
+          # Grant foreground location only to the stock Camera on the disposable
+          # API29 emulator; no Ordinary grants or global dialog suppression.
+          script: |
+            if [ "${{ matrix.api }}" = "29" ]; then adb shell pm grant --user 0 com.android.camera2 android.permission.ACCESS_COARSE_LOCATION && adb shell pm grant --user 0 com.android.camera2 android.permission.ACCESS_FINE_LOCATION; fi
+            bash tests/android/install-smoke.sh
       - name: Retain test evidence
         if: always()
         uses: actions/upload-artifact@v4
