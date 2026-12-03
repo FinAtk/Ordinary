@@ -4,6 +4,7 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.net.Uri;
 import java.time.ZoneId;
 import java.util.*;
 /** One opt-in exact or approximate alarm for the next eligible reminder. All notification content is generic. */
@@ -44,10 +45,25 @@ final class ReminderAlerts {
         return settings(c).getBoolean(PRECISE,false)?"On · Approximate (precise access unavailable)":"On · Approximate delivery";
     }
     private static List<OrganiserStore.Entry> records(Context c)throws java.io.IOException{return new OrganiserStore(new java.io.File(c.getFilesDir(),"organiser/entries.properties")).list();}
-    private static PendingIntent intent(Context c,long token){return PendingIntent.getBroadcast(c,REQUEST,new Intent(c,ReminderReceiver.class).setAction(FIRE).putExtra(TOKEN,token),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
+    private static Intent alarmIntent(Context c,long token){
+        return new Intent(c,ReminderReceiver.class).setAction(FIRE)
+            .setData(Uri.parse("ordinary-reminder://alarm/"+token)).putExtra(TOKEN,token);
+    }
+    private static PendingIntent intent(Context c,long token){
+        return PendingIntent.getBroadcast(c,REQUEST,alarmIntent(c,token),PendingIntent.FLAG_IMMUTABLE);
+    }
+    private static void cancelOperation(Context c,AlarmManager a,Intent i){
+        PendingIntent previous=PendingIntent.getBroadcast(c,REQUEST,i,PendingIntent.FLAG_NO_CREATE|PendingIntent.FLAG_IMMUTABLE);
+        if(previous!=null){if(a!=null)a.cancel(previous);previous.cancel();}
+    }
+    private static void cancelScheduled(Context c,AlarmManager a,long token){
+        cancelOperation(c,a,alarmIntent(c,token));
+        // Older builds had one PendingIntent without a data URI. Cancel it on upgrade.
+        cancelOperation(c,a,new Intent(c,ReminderReceiver.class).setAction(FIRE));
+    }
     private static void cancel(Context c,boolean clearNotice){
         SharedPreferences p=state(c);AlarmManager a=c.getSystemService(AlarmManager.class);
-        if(a!=null)a.cancel(intent(c,p.getLong(TOKEN,0)));
+        cancelScheduled(c,a,p.getLong(TOKEN,0));
         p.edit().remove(PENDING).remove("scheduledMode").putLong(TOKEN,p.getLong(TOKEN,0)+1).commit();
         if(clearNotice&&manager(c)!=null)manager(c).cancel(NOTICE);
     }
@@ -61,7 +77,8 @@ final class ReminderAlerts {
             long now=System.currentTimeMillis(),at=ReminderPlan.next(records(c),ZoneId.systemDefault(),now,p.getLong(PENDING,ReminderPlan.NONE),eventAlerts(c));
             if(at==ReminderPlan.NONE){cancel(c,false);p.edit().putBoolean("error",false).apply();return;}
             AlarmManager a=c.getSystemService(AlarmManager.class);if(a==null)throw new IllegalStateException("Alarm service unavailable");
-            long token=p.getLong(TOKEN,0)+1;
+            long previous=p.getLong(TOKEN,0),token=previous+1;
+            cancelScheduled(c,a,previous);
             if(!p.edit().putLong(PENDING,at).putLong(TOKEN,token).putBoolean("error",false).commit())throw new IllegalStateException("Alarm state unavailable");
             long trigger=Math.max(now+1000L,at);
             PendingIntent operation=intent(c,token);
@@ -83,6 +100,7 @@ final class ReminderAlerts {
         try{
             int count=ReminderPlan.due(records(c),ZoneId.systemDefault(),expected,now,eventAlerts(c));
             if(!p.edit().remove(PENDING).remove("scheduledMode").putLong(TOKEN,token+1).commit())return;
+            cancelScheduled(c,c.getSystemService(AlarmManager.class),token);
             if(count>0&&settings(c).getBoolean(ENABLED,false)&&allowed(c)){
                 Intent open=new Intent(c,HomeActivity.class).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);
                 PendingIntent content=PendingIntent.getActivity(c,NOTICE,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
