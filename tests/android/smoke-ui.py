@@ -86,3 +86,113 @@ if stage == "initial":
     adb("shell","am","start","-W","-n",pkg+"/.HomeActivity","-a","android.intent.action.MAIN")
     save("share-return-home","Phone")
     print("PASS cold/warm share, explicit replacement, cancellation and persistence", flush=True)
+
+    # Verify the current cumulative camera/Home implementation, not merely
+    # successful startup. Only synthetic data and an isolated emulator are used.
+    def scroll_to(label, detail=None):
+        # Search from the current viewport, then both directions if needed.
+        for direction in (1, -1, 1):
+            for _ in range(12):
+                xml=dump()
+                for node in ET.fromstring(xml).iter("node"):
+                    desc=node.get("content-desc") or ""
+                    if node.get("package")!=pkg or node.get("clickable")!="true":
+                        continue
+                    if detail is None:
+                        matches=desc==label or desc.startswith(label+", ") or node.get("text")==label
+                    else:
+                        matches=desc==label+", "+detail
+                    if matches:
+                        x1,y1,x2,y2=map(int,re.findall(r"\d+",node.get("bounds")))
+                        if x2>x1 and y2-y1>=24:
+                            return node
+                sc=next((n for n in ET.fromstring(xml).iter("node") if n.get("class")=="android.widget.ScrollView" and n.get("scrollable")=="true"),None)
+                if sc is None: break
+                x1,y1,x2,y2=map(int,re.findall(r"\d+",sc.get("bounds")))
+                x=(x1+x2)//2
+                top=y1+(y2-y1)//5
+                bottom=y2-(y2-y1)//5
+                start,end=(bottom,top) if direction==1 else (top,bottom)
+                adb("shell","input","swipe",str(x),str(start),str(x),str(end),"350")
+                time.sleep(.3)
+        raise AssertionError("Scrollable UI did not show "+label+(" / "+detail if detail else ""))
+    def click(label, detail=None):
+        n=scroll_to(label,detail)
+        x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds")))
+        adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+    def home():
+        result=adb("shell","am","start","-W","-n",pkg+"/.HomeActivity","-a","android.intent.action.MAIN")
+        assert "Status: ok" in result,result
+        wait_for("Phone")
+    def tools():
+        home()
+        click("Tools","Utilities and settings")
+        wait_for("Tools")
+    def layout():
+        tools()
+        click("Ordinary settings")
+        wait_for("Settings")
+        click("Home layout","Choose and reorder shortcuts")
+        wait_for("Home layout")
+    def camera_page():
+        tools()
+        click("Camera","Photographs and video")
+        wait_for("Take a photograph")
+    def handlers(action):
+        result=adb("shell","cmd","package","query-activities","--brief","-a",action)
+        return set(re.findall(r"([a-zA-Z0-9_.]+)/[a-zA-Z0-9_.$]+",result))
+    def foreground(allowed):
+        for _ in range(12):
+            data=adb("shell","dumpsys","activity","activities")
+            lines=[l for l in data.splitlines() if "mResumedActivity:" in l or "topResumedActivity=" in l]
+            if any(re.search(r"\b"+re.escape(p)+r"/",line) for p in allowed for line in lines):
+                return
+            time.sleep(1)
+        raise AssertionError("Expected external foreground package(s): "+str(sorted(allowed)))
+    # Default camera and video handoffs. Do not press the shutter or record.
+    for label,action in (("Take a photograph","android.media.action.STILL_IMAGE_CAMERA"),("Record video","android.media.action.VIDEO_CAMERA")):
+        camera_page()
+        available=handlers(action)
+        click(label)
+        if available:
+            foreground(available)
+            print("PASS "+label+" external activity: "+str(sorted(available)),flush=True)
+        elif label=="Take a photograph":
+            wait_for("Choose Camera")
+            print("PASS no photo handler: application chooser",flush=True)
+        else:
+            wait_for("No compatible video camera. Try your selected camera app.")
+            print("PASS no video handler: explicit fallback",flush=True)
+        home()
+    camera_page()
+    click("Choose camera application")
+    save("camera-chooser","Use device default")
+    click("Use device default")
+    wait_for("Take a photograph")
+    # Add an optional shortcut, move it above Connectivity, restart and restore.
+    layout()
+    click("Camera","Add to Home")
+    click("Camera","Position 8")
+    wait_for("Move up")
+    click("Move up")
+    scroll_to("Camera","Position 7")
+    home()
+    scroll_to("Camera")
+    adb("shell","am","force-stop",pkg)
+    home()
+    scroll_to("Camera")
+    layout()
+    scroll_to("Camera","Position 7")
+    click("Camera","Position 7")
+    wait_for("Remove from Home")
+    click("Remove from Home")
+    scroll_to("Camera","Add to Home")
+    click("Restore default layout")
+    wait_for("Restore default home?")
+    click("Restore")
+    scroll_to("Phone","Position 1")
+    scroll_to("Camera","Add to Home")
+    home()
+    scroll_to("Tools","Utilities and settings")
+    home()
+    print("PASS configurable Home add, reorder, restart persistence, remove and restore",flush=True)
