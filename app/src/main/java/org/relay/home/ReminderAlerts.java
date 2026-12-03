@@ -46,7 +46,7 @@ final class ReminderAlerts {
         if(mode(c)==ReminderPlan.Mode.PRECISE&&!state(c).getBoolean("fallback",false))return "On · Precise timing requested";
         return settings(c).getBoolean(PRECISE,false)?"On · Approximate (precise access unavailable)":"On · Approximate delivery";
     }
-    private static List<OrganiserStore.Entry> records(Context c)throws java.io.IOException{return new OrganiserStore(new java.io.File(c.getFilesDir(),"organiser/entries.properties")).list();}
+    private static OrganiserStore.Snapshot records(Context c)throws java.io.IOException{return new OrganiserStore(new java.io.File(c.getFilesDir(),"organiser/entries.properties")).snapshot();}
     private static Intent alarmIntent(Context c,long token){
         return new Intent(c,ReminderReceiver.class).setAction(FIRE)
             .setData(Uri.parse("ordinary-reminder://alarm/"+token)).putExtra(TOKEN,token);
@@ -80,7 +80,9 @@ final class ReminderAlerts {
      * watermarks and corresponding pending occurrences in one state commit,
      * even when alerts are off or permission is denied. Never prune by time.
      */
-    private static void prune(Context c,List<OrganiserStore.Entry> all){
+    private static void prune(Context c,OrganiserStore.Snapshot snapshot){
+        if(!snapshot.verified)return;
+        List<OrganiserStore.Entry> all=snapshot.entries;
         SharedPreferences p=state(c);
         Map<String,LocalDateTime> before=marks(p);
         Map<String,LocalDateTime> retained=ReminderPlan.Ledger.retainExisting(before,all);
@@ -177,8 +179,9 @@ final class ReminderAlerts {
     static void reconcile(Context c,boolean reset){
         SharedPreferences p=state(c);
         try{
-            List<OrganiserStore.Entry> all=records(c);
-            prune(c,all);
+            OrganiserStore.Snapshot snapshot=records(c);
+            List<OrganiserStore.Entry> all=snapshot.entries;
+            prune(c,snapshot);
             if(!settings(c).getBoolean(ENABLED,false)){cancel(c,true);return;}
             channel(c);
             if(!allowed(c)){cancel(c,true);return;}
