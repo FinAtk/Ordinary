@@ -1,0 +1,21 @@
+PASS exact original bytes
+PASS size and digest stored
+PASS published after verification
+PASS persists after new instance
+PASS identical duplicate reused
+PASS same name different content preserved
+PASS separate pass category
+PASS truncated source rejected
+PASS mid-transfer cancellation
+PASS disconnect rejected
+PASS failures leave completed files and no temporary files
+PASS restart cleanup preserves committed entries
+PASS unsafe display-name separators removed
+PASS remove only selected local copy
+PASS pass remains independent
+PASS damaged same-size copy not reused
+PASS empty document handled
+17 checks passed
+Java syntax parsed: 4 files
+XML and source provider configuration checks passed
+Android build, merged manifest, emulator and physical tests: NOT RUN.

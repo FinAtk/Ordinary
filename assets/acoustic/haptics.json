@@ -1,0 +1,84 @@
+{
+  "message": {
+    "timings_ms": [
+      0,
+      85
+    ],
+    "amplitudes": [
+      0,
+      110
+    ]
+  },
+  "priority": {
+    "timings_ms": [
+      0,
+      85,
+      105,
+      125
+    ],
+    "amplitudes": [
+      0,
+      145,
+      0,
+      175
+    ]
+  },
+  "reminder": {
+    "timings_ms": [
+      0,
+      160
+    ],
+    "amplitudes": [
+      0,
+      140
+    ]
+  },
+  "call": {
+    "timings_ms": [
+      0,
+      300,
+      180,
+      300,
+      1250
+    ],
+    "amplitudes": [
+      0,
+      200,
+      0,
+      200,
+      0
+    ],
+    "repeat": "while ringing; use native call handling"
+  },
+  "action_required": {
+    "timings_ms": [
+      0,
+      130,
+      160,
+      130
+    ],
+    "amplitudes": [
+      0,
+      155,
+      0,
+      155
+    ]
+  },
+  "alarm": {
+    "timings_ms": [
+      0,
+      250,
+      200,
+      250,
+      650
+    ],
+    "amplitudes": [
+      0,
+      190,
+      0,
+      210,
+      0
+    ],
+    "repeat": "native alarm policy"
+  }
+}

@@ -1,0 +1,9 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'org.relay.home'
+    compileSdk 35
+    defaultConfig { applicationId 'org.relay.home'; minSdk 29; targetSdk 35; versionCode 14; versionName '0.8.5' }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies { implementation 'androidx.core:core:1.15.0' }

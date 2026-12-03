@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+src=app/src/main/java/org/relay/home
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+javac --release 17 -d "$out" "$src"/{OrganiserPlan,PhoneDirectory,RelayDesign,DomesticLinks,LocalFind,DayWindow,MessageIndicator,EssentialLinks,AttentionPolicy,MailCapture,MessageStore,ImportStore,OrganiserStore}.java tests/*.java
+for name in OrganiserPlan PhoneDirectory DesignSystem NativeFoundation EssentialLinks ImportStore OrganiserStore MessageStore MailCapture AttentionPolicy; do java -cp "$out" "org.relay.home.${name}Test"; done
+java -cp "$out" ParseJava "$src"/*.java

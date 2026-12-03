@@ -1,0 +1,43 @@
+PASS exact original bytes
+PASS size and digest stored
+PASS published after verification
+PASS persists after new instance
+PASS identical duplicate reused
+PASS same name different content preserved
+PASS separate pass category
+PASS truncated source rejected
+PASS mid-transfer cancellation
+PASS disconnect rejected
+PASS failures leave completed files and no temporary files
+PASS restart cleanup preserves committed entries
+PASS unsafe display-name separators removed
+PASS remove only selected local copy
+PASS pass remains independent
+PASS damaged same-size copy not reused
+PASS empty document handled
+17 checks passed
+PASS 1 empty database
+PASS 2 create note
+PASS 3 Unicode and multiline restart persistence
+PASS 4 complete task
+PASS 5 reopen task
+PASS 6 updates do not duplicate
+PASS 7 agenda filters local date
+PASS 8 agenda chronological order
+PASS 9 invalid date rejected
+PASS 10 blank title rejected
+PASS 11 size limit
+PASS 12 tracking value URL encoded
+PASS 13 manual received status
+PASS 14 unknown carrier has no invented URL
+PASS 15 empty tracking rejected
+PASS 16 JSON escaped controls and Unicode pair
+PASS 17 JSON contains status
+PASS 18 selective removal
+PASS 19 rejected edit preserves bytes
+PASS 20 unknown schema retained; write refused
+PASS 21 malformed properties reported as read error
+PASS 22 saved snapshot readable again
+Organiser tests: 22 passed
+Java syntax parsed: 5 files
+XML parsed: 4 files; no explicit permissions or services in app manifest (merged manifest unverified)

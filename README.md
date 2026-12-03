@@ -4,18 +4,49 @@
 
 Designed to be used. Designed to be put away.
 
-Ordinary is an experimental Android interaction environment for intentional communication, everyday organisation, calm technology and digital autonomy. Formerly developed as RELAY, it retains certified stock Android and native safety services.
+Formerly developed under the name RELAY. The existing Android package ID and data formats are retained for continuity.
 
-## Status
+Ordinary is an experimental open-source Android interaction environment for communication, everyday organisation and practical utilities. It aims to support deliberate use, not engagement, while preserving stock Android's security, accessibility and emergency services.
 
-Pre-alpha. The 0.8.5 application source is prepared but has not yet been imported. Full Android compilation and hardware validation remain outstanding.
+## Status — 0.8.5 source preview
 
-## Initial source import
+This is pre-alpha software, not a replacement operating system or a production-ready phone. Independent Java checks are available; Android SDK compilation and on-device validation have not yet been established. Keep a working native launcher and primary communications device available while testing.
 
-The maintainer may upload the exact prepared `Ordinary-0.8.5-public-source.zip` to the root of `main` after approving public distribution and the proposed GPL-3.0-or-later licence. The import workflow checks the archive SHA-256, extracts the verified files, removes the archive from the working tree, commits the source, creates `development/0.8.6` and invokes the Android build. The archive remains in Git history. The import workflow may also be triggered manually if necessary. No secrets or personal development files should be added.
+| Area | Current source capability |
+|---|---|
+| Home | Fixed essential shortcuts, shared visual components, local Find |
+| People | Local directory, optional read-only Android contacts, native dialler and composer handoffs |
+| Organisation | Notes, local shopping list, recurring local events, timed reminder records, read-only device calendar |
+| Files | User-selected imports, verified copies, export |
+| Attention | Optional message notification indicator; no notification suppression |
+| Domestic | Official Google Home app handoff; direct control pending |
+| Protected services | External official apps for banking, payments, identity and other services |
 
-The build workflow runs the independent Java checks and assembles a debug APK; a successful build is not proof of reliable phone operation.
+RCS and WhatsApp rely on external apps. iMessage and FaceTime interoperability remains unresolved; FaceTime invitation links are not equivalent to native calling. Local reminders do not schedule alerts. Calendar writes require a native composer handoff. Shared lists, comprehensive recovery and direct home control are not implemented.
 
-## Licence
+## Design principles
 
-GPL-3.0-or-later is proposed, pending maintainer approval and source provenance review.
+- People and purposes before applications.
+- Stable, accessible navigation; no feeds, advertising, engagement scoring or compulsory Ordinary subscription.
+- Local ownership and offline availability wherever possible.
+- Preserve certified stock Android; no root or unlocked bootloader required.
+- Use established service providers rather than unnecessarily duplicating infrastructure.
+- Optional interoperability with self-hosted systems; failure of an optional service must not compromise core functionality.
+
+## Build and test
+
+Prerequisites: JDK 17, Android SDK Platform 35, Gradle 8.9 (AGP 8.7.3). Minimum Android 10 (API 29).
+
+Windows PowerShell: `powershell -ExecutionPolicy Bypass -File .\build.ps1` (downloads Gradle if necessary and verifies its checksum).
+
+Linux/macOS: install the prerequisites and run `gradle --no-daemon :app:assembleDebug` in the repository root. Expected output: `app/build/outputs/apk/debug/app-debug.apk`. This debug build is for testing only.
+
+Independent checks: `bash tests/run.sh` or `powershell -ExecutionPolicy Bypass -File .\tests\run.ps1`. They exercise pure Java logic and parse Android Java syntax; they do not substitute for SDK compilation, instrumentation or real device tests.
+
+## Roadmap and documentation
+
+See [roadmap](docs/ROADMAP.md), [design research](docs/DESIGN-RESEARCH.md), [design system](docs/DESIGN-SYSTEM.md), [native foundations](docs/NATIVE-FOUNDATIONS.md), [messaging](docs/MESSAGING.md), [domestic controls](docs/DOMESTIC-CONTROLS.md), and [0.8.5 changes](docs/CHANGES-0.8.5.md). Earlier design records are historical and may not reflect current implementation. See [contributing](CONTRIBUTING.md) and [security](SECURITY.md).
+
+## Licence and acknowledgements
+
+Proposed project licence: GPL-3.0-or-later for original Ordinary code and assets, subject to maintainer approval before publication. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). Third-party dependencies retain their own licences. Ordinary is not affiliated with Google, Samsung, Apple or any external service provider.

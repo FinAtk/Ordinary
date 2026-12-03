@@ -1,0 +1,90 @@
+PASS exact original bytes
+PASS size and digest stored
+PASS published after verification
+PASS persists after new instance
+PASS identical duplicate reused
+PASS same name different content preserved
+PASS separate pass category
+PASS truncated source rejected
+PASS mid-transfer cancellation
+PASS disconnect rejected
+PASS failures leave completed files and no temporary files
+PASS restart cleanup preserves committed entries
+PASS unsafe display-name separators removed
+PASS remove only selected local copy
+PASS pass remains independent
+PASS damaged same-size copy not reused
+PASS empty document handled
+17 checks passed
+PASS 1 empty database
+PASS 2 create note
+PASS 3 Unicode and multiline restart persistence
+PASS 4 complete task
+PASS 5 reopen task
+PASS 6 updates do not duplicate
+PASS 7 agenda filters local date
+PASS 8 agenda chronological order
+PASS 9 invalid date rejected
+PASS 10 blank title rejected
+PASS 11 size limit
+PASS 12 tracking value URL encoded
+PASS 13 manual received status
+PASS 14 unknown carrier has no invented URL
+PASS 15 empty tracking rejected
+PASS 16 JSON escaped controls and Unicode pair
+PASS 17 JSON contains status
+PASS 18 selective removal
+PASS 19 rejected edit preserves bytes
+PASS 20 unknown schema retained; write refused
+PASS 21 malformed properties reported as read error
+PASS 22 saved snapshot readable again
+Organiser tests: 22 passed
+PASS Empty directory
+PASS Normalised identity
+PASS Alphabetic people directory
+PASS Duplicate normalised number rejected
+PASS Invalid routing address rejected
+PASS Empty name rejected
+PASS New draft empty
+PASS Unicode and line breaks survive reopen
+PASS Attachment identity persists
+PASS Separate route drafts
+PASS Separate person drafts
+PASS Explicit preference persists
+PASS Changing preference preserves original draft
+PASS Attachment path rejected
+PASS Oversize draft rejected
+PASS Failed validation retains previous draft
+PASS iMessage explicitly unavailable
+PASS Unavailable route cannot log composer handoff
+PASS Empty draft cannot log handoff
+PASS Handoff metadata persists, latest first
+PASS Handoff does not clear draft
+PASS Handoff history isolated by person
+PASS Bounded history preserves recent events
+PASS Explicit clear scoped to service
+PASS Remove person leaves other records intact
+PASS Removed identity unavailable
+PASS Corrupt store refuses overwrite
+PASS Corrupt store preserved
+PASS Existing valid data can be restored
+MessageStore: 29 checks passed
+PASS explicit tracking label
+PASS multiline spaced reference
+PASS repeated same candidate
+PASS ambiguous references not selected
+PASS order number not tracking
+PASS URL not extracted
+PASS alphabetical words excluded
+PASS short reference excluded
+PASS null input
+PASS oversized input ignored
+PASS note preserved, title requires review
+PASS no fabricated calendar date
+PASS no inferred carrier or status
+PASS unreviewed record cannot be committed
+PASS blank text rejected
+PASS oversized source rejected
+PASS unsupported route rejected
+Mail capture: 17 checks passed
+Java syntax parsed: 7 files
