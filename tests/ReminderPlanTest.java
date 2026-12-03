@@ -73,9 +73,24 @@ public class ReminderPlanTest {
         check(!ReminderPlan.Ledger.suppressesEdit(a,a,marks.get(a.id)));
         check(!ReminderPlan.Ledger.suppressesEdit(a,rescheduled,marks.get(a.id)));
         check(!ReminderPlan.Ledger.suppressesEdit(a,rescheduled,null));
-        var fresh=ReminderPlan.Ledger.newReminder(earlier);
+        var fresh=ReminderPlan.Ledger.newReminder(earlier,z,now);
         check(!fresh.id.equals(a.id)&&fresh.kind==OrganiserStore.Kind.REMINDER&&!fresh.done&&fresh.when.equals(earlier.when)&&fresh.title.equals(earlier.title)&&fresh.body.equals(earlier.body));
         check(ReminderPlan.next(List.of(fresh),z,now,-1,Set.of(),marks)==first);
+        // The exact creation helper used by the confirmation button rejects
+        // ambiguous or nonexistent local times, even if they are in the future.
+        long beforeTransitions=Instant.parse("2026-01-01T00:00:00Z").toEpochMilli();
+        var gap=e("2026-10-04T02:30",false);
+        var overlap=e("2026-04-05T02:30",false);
+        check(ReminderPlan.Ledger.newReminderProblem(gap,z,beforeTransitions).contains("does not exist"));
+        check(ReminderPlan.Ledger.newReminderProblem(overlap,z,beforeTransitions).contains("occurs twice"));
+        for(var invalidTime:List.of(gap,overlap,old)){
+            boolean rejected=false;
+            try{ReminderPlan.Ledger.newReminder(invalidTime,z,invalidTime==old?now:beforeTransitions);}
+            catch(IllegalArgumentException expected){rejected=true;}
+            check(rejected);
+        }
+        var validAfterGap=e("2026-10-04T03:30",false);
+        check(ReminderPlan.Ledger.newReminder(validAfterGap,z,beforeTransitions).when.equals(validAfterGap.when));
         // Delete durably, then prune from a successfully reopened store snapshot.
         var directory=java.nio.file.Files.createTempDirectory("ordinary-ledger-test");
         try{
@@ -87,12 +102,41 @@ public class ReminderPlanTest {
             store.put(a.completed(true));
             check(ReminderPlan.Ledger.retainExisting(combined,store.list()).equals(combined));
             store.remove(a.id);
-            var pruned=ReminderPlan.Ledger.retainExisting(combined,new OrganiserStore(file).list());
+            var pruned=ReminderPlan.Ledger.pruneVerified(combined,new OrganiserStore(file).snapshot());
             check(!pruned.containsKey(a.id)&&pruned.containsKey(daily.id));
             check(ReminderPlan.Ledger.decode(ReminderPlan.Ledger.encode(pruned)).equals(pruned));
             store.put(fresh);
             check(ReminderPlan.next(new OrganiserStore(file).list(),z,now,-1,Set.of(),pruned)==first);
-            check(ReminderPlan.Ledger.retainExisting(pruned,List.of()).isEmpty());
+            // A complete empty snapshot is authoritative, a missing file or
+            // legacy count=0 is not. Failed reads must never produce a pruning input.
+            byte[] validBytes=java.nio.file.Files.readAllBytes(file.toPath());
+            check(store.snapshot().verified);
+            var prior=new TreeMap<>(combined);
+            java.nio.file.Files.write(file.toPath(),Arrays.copyOf(validBytes,validBytes.length-12));
+            boolean failed=false;
+            try{ReminderPlan.Ledger.pruneVerified(prior,store.snapshot());}
+            catch(java.io.IOException expected){failed=true;}
+            check(failed&&prior.equals(combined));
+            String damaged=new String(validBytes,java.nio.charset.StandardCharsets.ISO_8859_1).replace("count=2","count=0");
+            check(!damaged.equals(new String(validBytes,java.nio.charset.StandardCharsets.ISO_8859_1)));
+            java.nio.file.Files.write(file.toPath(),damaged.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+            failed=false;
+            try{ReminderPlan.Ledger.pruneVerified(prior,store.snapshot());}
+            catch(java.io.IOException expected){failed=true;}
+            check(failed&&prior.equals(combined));
+            java.nio.file.Files.writeString(file.toPath(),"schema=1\ncount=0\n0.id="+a.id+"\n");
+            failed=false;
+            try{ReminderPlan.Ledger.pruneVerified(prior,store.snapshot());}
+            catch(java.io.IOException expected){failed=true;}
+            check(failed&&prior.equals(combined));
+            java.nio.file.Files.writeString(file.toPath(),"schema=1\ncount=0\n");
+            check(!store.snapshot().verified&&ReminderPlan.Ledger.pruneVerified(prior,store.snapshot()).equals(prior));
+            java.nio.file.Files.delete(file.toPath());
+            check(!store.snapshot().verified&&ReminderPlan.Ledger.pruneVerified(prior,store.snapshot()).equals(prior));
+            java.nio.file.Files.write(file.toPath(),validBytes);
+            store.remove(daily.id);store.remove(fresh.id);
+            check(store.snapshot().verified&&store.snapshot().entries.isEmpty());
+            check(ReminderPlan.Ledger.pruneVerified(prior,store.snapshot()).isEmpty());
         }finally{
             try(var paths=java.nio.file.Files.walk(directory)){
                 for(var temporary:paths.sorted(java.util.Comparator.reverseOrder()).toList())java.nio.file.Files.deleteIfExists(temporary);
