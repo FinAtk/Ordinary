@@ -12,7 +12,7 @@ The experience is soft, warm, calm and minimal. Retain stock Android security an
 3. Native phone interface only after Telecom role, emergency routing and incoming call testing. Keep Google Messages for RCS.
 4. Audit Thunderbird, Breezy Weather, Tasks.org and Aegis upstream builds/licences and security maintenance before any fork. Keep official applications until replacements meet equivalent reliability. Never handle financial credentials or re-sign proprietary apps.
 5. Add incoming share target and scoped imports; do not silently overwrite capture drafts.
-6. Google Home and HABITAT optional providers (see DOMESTIC-CONTROLS.md). No smart-home dependency for core operation.
+6. Google Home and other established smart-home platforms as optional providers (see DOMESTIC-CONTROLS.md). No smart-home dependency for core operation.
 
 ## 0.8.6-dev — material character
 
