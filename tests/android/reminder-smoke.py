@@ -214,6 +214,22 @@ try:
     start()
     wait_for(lambda: scheduler("precise",sentinel),"watermarks survive process restart")
     assert not posted(), "Acknowledged batch replayed on restart"
+    # Simulate durable record deletion followed by process death before the
+    # ledger cleanup. A fresh record with the same contents has a distinct UUID.
+    shell("am","force-stop",PKG)
+    fresh_id=str(uuid.uuid4())
+    recreated_at=epoch()+90
+    lines=["schema=1","count=2"]
+    for i,(record_id,when,title) in enumerate(((fresh_id,recreated_at,"Recreated reminder"),(ids[2],sentinel,"Remaining reminder"))):
+        for k,v in {"id":record_id,"kind":"REMINDER","title":title,"body":"",
+                    "when":local(when),"carrier":"","done":"false"}.items():
+            lines.append(f"{i}.{k}={v}")
+    write("files/organiser/entries.properties","\n".join(lines)+"\n")
+    start()
+    wait_for(lambda: scheduler("precise",recreated_at),"fresh UUID schedules after deletion")
+    wait_for(lambda: state().get("ledger.v1")=="" and state().get("outbox.v1") is None,
+             "deleted record watermarks durably pruned on reconciliation")
+    assert not posted(),"Unexpected replay while pruning deleted records"
     print("PASS local reminder scheduling, delivery and recovery", flush=True)
 finally:
     for filename, args in [
