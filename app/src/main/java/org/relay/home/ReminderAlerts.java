@@ -73,6 +73,38 @@ final class ReminderAlerts {
     private static Map<String,LocalDateTime> marks(SharedPreferences p){
         return ReminderPlan.Ledger.decode(p.getString(MARKS,""));
     }
+    static LocalDateTime watermark(Context c,String id){
+        return marks(state(c)).get(id);
+    }
+    /** The store snapshot must come from a successful read. Delete orphaned
+     * watermarks and corresponding pending occurrences in one state commit,
+     * even when alerts are off or permission is denied. Never prune by time.
+     */
+    private static void prune(Context c,List<OrganiserStore.Entry> all){
+        SharedPreferences p=state(c);
+        Map<String,LocalDateTime> before=marks(p);
+        Map<String,LocalDateTime> retained=ReminderPlan.Ledger.retainExisting(before,all);
+        SharedPreferences.Editor edit=p.edit();
+        boolean changed=!before.equals(retained);
+        if(changed)edit.putString(MARKS,ReminderPlan.Ledger.encode(retained));
+        if(p.contains(OUTBOX)){
+            Map<String,LocalDateTime> pending=ReminderPlan.Ledger.decode(p.getString(OUTBOX,""));
+            Map<String,LocalDateTime> remaining=ReminderPlan.Ledger.retainExisting(pending,all);
+            if(!pending.equals(remaining)){
+                if(remaining.isEmpty())clearOutbox(edit);
+                else edit.putString(OUTBOX,ReminderPlan.Ledger.encode(remaining));
+                changed=true;
+            }
+        }
+        if(changed)commit(edit);
+    }
+    /** Called after the record store has durably removed the record. If killed
+     * before this runs, the next reconciliation prunes from the store snapshot.
+     */
+    static boolean recordRemoved(Context c){
+        try{prune(c,records(c));return true;}
+        catch(Exception ex){state(c).edit().putBoolean("error",true).apply();return false;}
+    }
     private static void cancel(Context c,boolean clearNotice){
         SharedPreferences p=state(c);AlarmManager a=c.getSystemService(AlarmManager.class);
         cancelScheduled(c,a,p.getLong(TOKEN,0));
@@ -145,10 +177,11 @@ final class ReminderAlerts {
     static void reconcile(Context c,boolean reset){
         SharedPreferences p=state(c);
         try{
+            List<OrganiserStore.Entry> all=records(c);
+            prune(c,all);
             if(!settings(c).getBoolean(ENABLED,false)){cancel(c,true);return;}
             channel(c);
             if(!allowed(c)){cancel(c,true);return;}
-            List<OrganiserStore.Entry> all=records(c);
             Set<String> enabled=eventAlerts(c);
             long now=System.currentTimeMillis();
             recover(c,all,enabled,now);
