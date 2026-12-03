@@ -4,7 +4,7 @@ if (!(compatibilityMin in [26, 29])) throw new GradleException('Only API 26 and 
 android {
     namespace 'org.relay.home'
     compileSdk 35
-    defaultConfig { applicationId 'org.relay.home'; minSdk compatibilityMin; targetSdk 35; versionCode 17; versionName '0.8.6-dev' }
+    defaultConfig { applicationId 'org.relay.home'; minSdk compatibilityMin; targetSdk 35; versionCode 18; versionName '0.8.6-dev' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 

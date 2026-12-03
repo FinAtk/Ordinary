@@ -28,4 +28,8 @@ Google Home APIs require a compatible device/account, SDK, explicit consent and 
 
 References: https://developers.home.google.com/apis/android/overview ; https://developers.home.google.com/apis/android/sdk ; https://companion.home-assistant.io/docs/integrations/url-handler/ ; https://developer.smartthings.com/docs/getting-started/authorization-and-permissions ; https://developer.smartthings.com/docs/home-api/get-started-with-home-api .
 
-All additional provider support remains planned, not implemented. No credentials or device commands added in this scope update.
+Direct provider APIs remain planned. No credentials or device commands added in this scope update.
+
+## Multi-provider handoff increment
+
+Seven official package targets, preferred provider selection, installed-app availability checks, explicit store handoffs, custom installed app assignment and provider search aliases. Google Home remains default. Only the preferred unavailable provider and installed providers are displayed; no silent routing or automatic app installation. Availability means a launch intent exists, not a connection or authenticated account. No new permissions, network access or SDKs. Runtime validation pending. Package identifiers checked against Play listings (including separate DIRIGERA and TRÅDFRI apps). Existing provider launch and recovery tests remain required.

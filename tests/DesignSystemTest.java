@@ -30,6 +30,18 @@ public class DesignSystemTest {
         check(LocalFind.find(data,"google home").size()==1,"home control discoverable by Google Home");
         check(LocalFind.find(data,"lights").size()==1,"home control discoverable by lighting");
         check(LocalFind.find(data," ").isEmpty(),"no unsolicited search results");
+        check(DomesticLinks.PROVIDERS.size()==7,"seven supported app handoffs");
+        check(DomesticLinks.preferred("missing").id().equals("google"),"invalid provider defaults to Google");
+        check(DomesticLinks.ordered("ha").get(0).id().equals("ha"),"preferred provider first");
+        check(DomesticLinks.ordered("ha").size()==7,"provider ordering retains all systems");
+        check(DomesticLinks.PROVIDERS.stream().map(DomesticLinks.Provider::packageName).distinct().count()==7,"unique app packages");
+        for(DomesticLinks.Provider p:DomesticLinks.PROVIDERS){
+            URI store=URI.create(p.store());
+            check(store.getScheme().equals("https")&&store.getHost().equals("play.google.com")&&store.getQuery().equals("id="+p.packageName()),"store matches "+p.id());
+            check(p.status(true).contains("connection not checked"),"honest installed status "+p.id());
+            check(p.status(false).equals("App unavailable"),"missing state "+p.id());
+        }
+        check(DomesticLinks.keywords().contains("Home Assistant")&&DomesticLinks.keywords().contains("SmartThings"),"provider keywords");
         System.out.println("Design system checks: "+checks);
     }
 }
