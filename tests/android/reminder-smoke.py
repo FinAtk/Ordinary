@@ -187,7 +187,7 @@ try:
     # local occurrence. This manipulates only the disposable app's debug fixture.
     shell("am", "force-stop", PKG)
     current = epoch()
-    due_at, already_delivered, sentinel = current-10, current+60, current+240
+    due_at, already_delivered, sentinel = current-10, current+180, current+360
     ids = [str(uuid.uuid4()) for _ in range(3)]
     lines = ["schema=1", "count=3"]
     for i, at in enumerate((due_at, already_delivered, sentinel)):
@@ -218,9 +218,10 @@ try:
     # ledger cleanup. A fresh record with the same contents has a distinct UUID.
     shell("am","force-stop",PKG)
     fresh_id=str(uuid.uuid4())
-    recreated_at=epoch()+90
+    recreated_at=already_delivered
+    assert recreated_at>epoch()+30,"Fixture expired before recreation"
     lines=["schema=1","count=2"]
-    for i,(record_id,when,title) in enumerate(((fresh_id,recreated_at,"Recreated reminder"),(ids[2],sentinel,"Remaining reminder"))):
+    for i,(record_id,when,title) in enumerate(((fresh_id,recreated_at,"Recovery 1"),(ids[2],sentinel,"Remaining reminder"))):
         for k,v in {"id":record_id,"kind":"REMINDER","title":title,"body":"",
                     "when":local(when),"carrier":"","done":"false"}.items():
             lines.append(f"{i}.{k}={v}")
