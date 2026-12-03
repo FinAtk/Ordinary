@@ -386,6 +386,27 @@ try:
     empty=properties()
     assert empty.get("count")=="0" and state().get("ledger.v1")==""
     print("PASS verified empty store and no remaining ledger marks",flush=True)
+    # Independently plant an orphan mark after the actual verified empty write.
+    # A successful reconciliation must remove a nonempty ledger, not merely
+    # observe the empty ledger left by earlier deletion.
+    shell("am","force-stop",PKG)
+    verified_empty=shell("run-as",PKG,"cat","files/organiser/entries.properties")
+    assert "# ordinary-sha256=" in verified_empty and "count=0" in verified_empty,"Expected committed empty store"
+    orphan=str(uuid.uuid4())+"|"+local(epoch()-60)
+    root=ET.Element("map")
+    ET.SubElement(root,"string",name="ledger.v1").text=orphan
+    ET.SubElement(root,"long",name="token",value="30000")
+    write("shared_prefs/ordinary_reminder_alarm.xml",ET.tostring(root,encoding="unicode"))
+    assert state().get("ledger.v1")==orphan,"Orphan fixture not persisted"
+    print("PASS orphan watermark planted against committed empty store",flush=True)
+    start()
+    wait_for(lambda: state().get("ledger.v1")=="" and state().get("outbox.v1") is None,
+             "verified empty snapshot prunes planted orphan watermark")
+    assert not posted(),"Unexpected notification from empty store"
+    shell("am","force-stop",PKG)
+    start()
+    assert state().get("ledger.v1")=="" and state().get("pending") is None,"Empty store cleanup not durable"
+    print("PASS verified-empty orphan cleanup survives restart",flush=True)
     print("PASS local reminder scheduling, delivery and recovery", flush=True)
 finally:
     for filename, args in [
