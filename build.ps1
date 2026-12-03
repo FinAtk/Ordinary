@@ -1,3 +1,4 @@
+param([switch]$Release)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $studio = Join-Path $env:ProgramFiles 'Android\Android Studio\jbr'
@@ -20,9 +21,11 @@ if (-not (Test-Path $gradle)) {
     if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected.ToLowerInvariant()) { throw 'Gradle SHA256 mismatch.' }
     Expand-Archive -Path $zip -DestinationPath $cache -Force
 }
-& $gradle --no-daemon :app:assembleDebug
+$task = if ($Release) { ':app:assembleRelease' } else { ':app:assembleDebug' }
+& $gradle --no-daemon $task
 if ($LASTEXITCODE -ne 0) { throw 'Android build failed. Copy the error output for diagnosis.' }
-$apk = Join-Path $PSScriptRoot 'app\build\outputs\apk\debug\app-debug.apk'
+$relativeApk = if ($Release) { 'app\build\outputs\apk\release\app-release-unsigned.apk' } else { 'app\build\outputs\apk\debug\app-debug.apk' }
+$apk = Join-Path $PSScriptRoot $relativeApk
 if (-not (Test-Path $apk)) { throw 'Expected APK missing.' }
 Write-Host "APK: $apk"
 Get-FileHash $apk -Algorithm SHA256
