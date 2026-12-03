@@ -306,6 +306,11 @@ try:
                 target=n
                 while target is not None and target.get("clickable")!="true":target=parents.get(target)
                 if target is not None and target.get("package")==PKG and target.get("enabled")=="true":nodes.append(target)
+                elif n.get("resource-id")=="android:id/text1" and n.get("class")=="android.widget.TextView":
+                    # Native AlertDialog list rows handle taps through ListView item listeners.
+                    parent=parents.get(n)
+                    if parent is not None and parent.get("resource-id")=="android:id/select_dialog_listview" and parent.get("package")==PKG and parent.get("enabled")=="true":
+                        nodes.append(n)
             for n in nodes:
                 bounds=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
                 if len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]-bounds[1]>=24:
