@@ -19,7 +19,7 @@ assert len(serials) == 1, "Exactly one running emulator required"
 SERIAL = serials[0]
 
 def adb(*args, data=None, timeout=60):
-    return subprocess.check_output(["adb", "-s", SERIAL, *args], input=data, text=True, timeout=timeout).strip()
+    return subprocess.check_output(["adb", "-s", SERIAL, *args], input=data, text=True, timeout=timeout, stderr=subprocess.STDOUT).strip()
 
 def shell(*args):
     return adb("shell", *args)
@@ -38,7 +38,11 @@ def state():
 def wait_for(predicate, name, seconds=60):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
-        result = predicate()
+        try:
+            result = predicate()
+        except subprocess.CalledProcessError as exc:
+            print("Transient adb query: " + str(exc.output), flush=True)
+            result = None
         if result:
             print("PASS " + name, flush=True)
             return result
@@ -68,7 +72,17 @@ def alarm_present():
 
 def posted():
     dump = shell("dumpsys", "notification")
-    return any("NotificationRecord(" in line and re.search(r"pkg=org\.relay\.home\b.*?\bid=702\b", line) for line in dump.splitlines())
+    # Only the current Notification List, not the historical archive.
+    active = dump.split("Notification List:", 1)
+    if len(active) != 2:
+        raise AssertionError("Cannot identify active notification list")
+    lines = active[1].splitlines()
+    for line in lines:
+        if line.strip() and len(line)-len(line.lstrip()) <= 2:
+            break
+        if "NotificationRecord(" in line and re.search(r"pkg=org\.relay\.home\b.*?\bid=702\b", line):
+            return True
+    return False
 
 def fixture(at, recurrence_at, enabled=True, precise=True):
     # A past reminder, one future reminder and two daily events; only one event
@@ -135,13 +149,19 @@ try:
     shell("input", "keyevent", "KEYCODE_HOME")
     shell("dumpsys", "battery", "unplug")
     shell("input", "keyevent", "KEYCODE_SLEEP")
-    shell("cmd", "deviceidle", "force-idle")
-    wait_for(lambda: shell("cmd", "deviceidle", "get", "deep") == "IDLE", "deep Doze entered", 30)
+    # Use the documented dumpsys command, which also works on older AOSP
+    # images. Do not treat command success alone as evidence of deep idle.
+    try:
+        print("force-idle: "+shell("dumpsys", "deviceidle", "force-idle"), flush=True)
+    except subprocess.CalledProcessError as exc:
+        print("force-idle failed: "+str(exc.output), flush=True)
+        raise
+    wait_for(lambda: re.search(r"\bmState=IDLE\b", shell("dumpsys", "deviceidle")), "deep Doze entered", 30)
     wait_for(posted, "actual local notification posted during Doze", 180)
     # Scheduler must skip the unselected daily event and advance to opted-in event.
     wait_for(lambda: scheduler("precise", recurring), "next opted-in recurring occurrence scheduled")
     old_token = int(state()["token"])
-    shell("cmd", "deviceidle", "unforce")
+    shell("dumpsys", "deviceidle", "unforce")
     shell("dumpsys", "battery", "reset")
     adb("reboot")
     adb("wait-for-device", timeout=180)
@@ -153,6 +173,39 @@ try:
              "boot receiver restored future event", 120)
     wait_for(alarm_present, "alarm registered after reboot")
     assert not posted(), "Stale notification replayed after reboot"
+    assert state().get("ledger.v1"), "Delivered occurrence watermark lost on reboot"
+    # Simulate a process killed between the durable reservation and notification
+    # submission. Also simulate a clock rollback with a previously reserved future
+    # local occurrence. This manipulates only the disposable app's debug fixture.
+    shell("am", "force-stop", PKG)
+    current = epoch()
+    due_at, already_delivered, sentinel = current-10, current+60, current+240
+    ids = [str(uuid.uuid4()) for _ in range(3)]
+    lines = ["schema=1", "count=3"]
+    for i, at in enumerate((due_at, already_delivered, sentinel)):
+        for k,v in {"id":ids[i],"kind":"REMINDER","title":f"Recovery {i}","body":"",
+                    "when":local(at),"carrier":"","done":"false"}.items():
+            lines.append(f"{i}.{k}={v}")
+    write("files/organiser/entries.properties","\n".join(lines)+"\n")
+    ledger = ids[0]+"|"+local(due_at)+"\n"+ids[1]+"|"+local(already_delivered)
+    batch = str(uuid.uuid4())
+    root=ET.Element("map")
+    for name,value in (("ledger.v1",ledger),("outbox.v1",ids[0]+"|"+local(due_at)),("outbox.batch",batch)):
+        ET.SubElement(root,"string",name=name).text=value
+    ET.SubElement(root,"long",name="outbox.created",value=str(current*1000))
+    ET.SubElement(root,"long",name="token",value="10000")
+    write("shared_prefs/ordinary_reminder_alarm.xml",ET.tostring(root,encoding="unicode"))
+    assert not posted(), "Recovery fixture started with existing notification"
+    start()
+    wait_for(posted,"actual notification posted from interrupted delivery outbox")
+    wait_for(lambda: state().get("outbox.v1") is None and state().get("ledger.v1"),"outbox acknowledged and watermarks retained")
+    wait_for(lambda: scheduler("precise",sentinel),"already delivered future occurrence suppressed after simulated rollback")
+    # Kill/relaunch again; fixed ID and retained watermarks prevent scheduling
+    # either consumed occurrence. No new notification may be created after stop.
+    shell("am","force-stop",PKG)
+    start()
+    wait_for(lambda: scheduler("precise",sentinel),"watermarks survive process restart")
+    assert not posted(), "Acknowledged batch replayed on restart"
     print("PASS local reminder scheduling, delivery and recovery", flush=True)
 finally:
     for filename, args in [
@@ -164,7 +217,7 @@ finally:
             (OUT / filename).write_text(shell(*args))
         except Exception as exc:
             print(f"Could not retain {filename}: {exc}", flush=True)
-    for args in [("cmd", "deviceidle", "unforce"), ("dumpsys", "battery", "reset")]:
+    for args in [("dumpsys", "deviceidle", "unforce"), ("dumpsys", "battery", "reset")]:
         try: shell(*args)
         except Exception: pass
     try: adb("uninstall", PKG)
