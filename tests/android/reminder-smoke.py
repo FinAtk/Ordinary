@@ -115,6 +115,7 @@ def fixture(at, recurrence_at, enabled=True, precise=True):
 api = int(shell("getprop", "ro.build.version.sdk"))
 assert api in (29, 35), api
 assert not shell("pm", "list", "packages", PKG).strip(), "Fresh emulator must not have Ordinary installed"
+deep_was_disabled = False
 try:
     assert "Success" in adb("install", APK)
     # Denied notification permission must prevent scheduling, while preserving records.
@@ -151,6 +152,13 @@ try:
     shell("input", "keyevent", "KEYCODE_SLEEP")
     # Use the documented dumpsys command, which also works on older AOSP
     # images. Do not treat command success alone as evidence of deep idle.
+    idle = shell("dumpsys", "deviceidle")
+    (OUT / "deviceidle-before.txt").write_text(idle)
+    # Some emulator system images ship with deep idle disabled. Enable only
+    # the platform test mode, never whitelist Ordinary or exempt its alarms.
+    deep_was_disabled = bool(re.search(r"\bmDeepEnabled=false\b", idle))
+    if deep_was_disabled:
+        print("enable deep idle: "+shell("dumpsys", "deviceidle", "enable", "deep"), flush=True)
     try:
         print("force-idle: "+shell("dumpsys", "deviceidle", "force-idle"), flush=True)
     except subprocess.CalledProcessError as exc:
@@ -212,6 +220,7 @@ finally:
         ("alarm.txt", ("dumpsys", "alarm")),
         ("notification.txt", ("dumpsys", "notification")),
         ("logcat.txt", ("logcat", "-d", "-v", "threadtime")),
+        ("deviceidle-after.txt", ("dumpsys", "deviceidle")),
     ]:
         try:
             (OUT / filename).write_text(shell(*args))
@@ -219,6 +228,9 @@ finally:
             print(f"Could not retain {filename}: {exc}", flush=True)
     for args in [("dumpsys", "deviceidle", "unforce"), ("dumpsys", "battery", "reset")]:
         try: shell(*args)
+        except Exception: pass
+    if deep_was_disabled:
+        try: shell("dumpsys", "deviceidle", "disable", "deep")
         except Exception: pass
     try: adb("uninstall", PKG)
     except Exception: pass
