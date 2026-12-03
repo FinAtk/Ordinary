@@ -23,7 +23,14 @@ public class MailCaptureTest {
         rejects(()->OrganiserStore.validate(p),"unreviewed record cannot be committed");
         rejects(()->MailCapture.seed(OrganiserStore.Kind.NOTE,"  "),"blank text rejected");
         rejects(()->MailCapture.seed(OrganiserStore.Kind.NOTE,"x".repeat(50001)),"oversized source rejected");
-        rejects(()->MailCapture.seed(OrganiserStore.Kind.TASK,"text"),"unsupported route rejected");
+        for(OrganiserStore.Kind kind:new OrganiserStore.Kind[]{OrganiserStore.Kind.TASK,OrganiserStore.Kind.SHOPPING,OrganiserStore.Kind.REMINDER}){
+            OrganiserStore.Entry captured=MailCapture.seed(kind,"Buy milk tomorrow");
+            check(captured.kind==kind&&captured.title.isEmpty()&&captured.when.isEmpty()&&captured.body.equals("Buy milk tomorrow")&&!captured.done,"explicit review for "+kind);
+            rejects(()->OrganiserStore.validate(captured),"unreviewed "+kind+" cannot be committed");
+        }
+        OrganiserStore.Entry reminder=MailCapture.seed(OrganiserStore.Kind.REMINDER,"Dinner at 7");
+        rejects(()->OrganiserStore.validate(new OrganiserStore.Entry(reminder.id,reminder.kind,"Dinner",reminder.body,"","",false)),"reminder requires explicit date even with title");
+        rejects(()->MailCapture.seed(OrganiserStore.Kind.EVENT_WEEKLY,"text"),"unsupported route rejected");
         check(MailCapture.sharedText("text/plain","https://example.invalid").equals("https://example.invalid"),"shared link retained as text");
         check(MailCapture.sharedText("text/plain",new StringBuilder("Text — 日本語")).equals("Text — 日本語"),"shared character sequence preserved");
         rejects(()->MailCapture.sharedText("image/png","text"),"unsupported MIME rejected");
