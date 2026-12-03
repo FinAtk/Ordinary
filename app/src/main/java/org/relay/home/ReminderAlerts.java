@@ -82,16 +82,15 @@ final class ReminderAlerts {
      */
     private static void prune(Context c,OrganiserStore.Snapshot snapshot){
         if(!snapshot.verified)return;
-        List<OrganiserStore.Entry> all=snapshot.entries;
         SharedPreferences p=state(c);
         Map<String,LocalDateTime> before=marks(p);
-        Map<String,LocalDateTime> retained=ReminderPlan.Ledger.retainExisting(before,all);
+        Map<String,LocalDateTime> retained=ReminderPlan.Ledger.pruneVerified(before,snapshot);
         SharedPreferences.Editor edit=p.edit();
         boolean changed=!before.equals(retained);
         if(changed)edit.putString(MARKS,ReminderPlan.Ledger.encode(retained));
         if(p.contains(OUTBOX)){
             Map<String,LocalDateTime> pending=ReminderPlan.Ledger.decode(p.getString(OUTBOX,""));
-            Map<String,LocalDateTime> remaining=ReminderPlan.Ledger.retainExisting(pending,all);
+            Map<String,LocalDateTime> remaining=ReminderPlan.Ledger.pruneVerified(pending,snapshot);
             if(!pending.equals(remaining)){
                 if(remaining.isEmpty())clearOutbox(edit);
                 else edit.putString(OUTBOX,ReminderPlan.Ledger.encode(remaining));
