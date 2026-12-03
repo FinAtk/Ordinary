@@ -6,3 +6,7 @@ Automated test workflow runs on isolated AOSP API 29 and 35 emulators, without g
 
 
 First smoke-test evidence: API 29 passed all installation, navigation, home-selection, relaunch and recovery checks in run 47032276319. API 35 installed/launched but failed Organiser navigation; retained logcat records an input event dropped by Android during window recreation. This is not a passed API 35 test. Added bounded tap retry only if original screen remains, verified unique destination labels, and latest UI dump evidence. Added experimental API 26 smoke job; its APK is not a supported release and the normal minimum remains 29. API 29 lint passed after the prior corrections; API 26 had a remaining API 27 theme attribute, now removed pending retest.
+
+## Latest evidence and harness correction
+
+Multi-provider build 47036753526 passed. API 29/35 installation and recovery passed in 47036753613. API 26 failed before install when clearing logcat. API 26 lint passed in 47036753559, API 29 was blocked by Maven Central HTTP 429, not a reported lint finding. This increment replaces destructive clearing with an initial crash-buffer read and contamination check; final crash-buffer read and crash detection remain mandatory. It also verifies that the selected launcher resolves to Ordinary before proceeding. New validation pending; no Android 8 support claim.

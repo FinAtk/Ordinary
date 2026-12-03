@@ -24,6 +24,13 @@ public class MailCaptureTest {
         rejects(()->MailCapture.seed(OrganiserStore.Kind.NOTE,"  "),"blank text rejected");
         rejects(()->MailCapture.seed(OrganiserStore.Kind.NOTE,"x".repeat(50001)),"oversized source rejected");
         rejects(()->MailCapture.seed(OrganiserStore.Kind.TASK,"text"),"unsupported route rejected");
+        check(MailCapture.sharedText("text/plain","https://example.invalid").equals("https://example.invalid"),"shared link retained as text");
+        check(MailCapture.sharedText("text/plain",new StringBuilder("Text — 日本語")).equals("Text — 日本語"),"shared character sequence preserved");
+        rejects(()->MailCapture.sharedText("image/png","text"),"unsupported MIME rejected");
+        rejects(()->MailCapture.sharedText(null,"text"),"missing MIME rejected");
+        rejects(()->MailCapture.sharedText("text/plain",null),"missing text rejected");
+        rejects(()->MailCapture.sharedText("text/plain","  "),"blank share rejected");
+        rejects(()->MailCapture.sharedText("text/plain","x".repeat(50001)),"oversized share rejected");
         System.out.println("Mail capture: "+passed+" checks passed");
     }
 }

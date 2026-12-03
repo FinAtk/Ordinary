@@ -25,5 +25,9 @@ final class MailCapture {
             default: throw new IllegalArgumentException("Unsupported destination");
         }
     }
+    static String sharedText(String mime,CharSequence text){
+        if(!"text/plain".equals(mime)||text==null||text.length()>MAX_TEXT||text.toString().trim().isEmpty())throw new IllegalArgumentException("Unsupported shared text");
+        return text.toString();
+    }
     private MailCapture(){}
 }

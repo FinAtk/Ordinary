@@ -73,8 +73,28 @@ public class HomeActivity extends Activity {
 
     private float scale=1;
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
-    @Override public void onCreate(Bundle state){super.onCreate(state); prefs=getSharedPreferences("relay",MODE_PRIVATE); scale=prefs.getBoolean("large",false)?1.15f:1f; getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE); if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false); if(state!=null){Bundle positions=state.getBundle("scroll");if(positions!=null)for(String k:positions.keySet())scrollPositions.put(k,positions.getInt(k));exportId=state.getString("exportId","");ArrayList<String> h=state.getStringArrayList("history");if(h!=null)history.addAll(h);mapDraft=state.getString("mapDraft","");dialDraft=state.getString("dialDraft","");mapMode=state.getInt("mapMode",2);findQuery=state.getString("findQuery","");directoryQuery=state.getString("directoryQuery","");directoryPage=state.getString("directoryPage","");try{calendarDate=java.time.LocalDate.parse(state.getString("calendarDate",""));}catch(Exception ignored){calendarDate=java.time.LocalDate.now();}restoring=true;try{render(state.getString("page","Home"));}finally{restoring=false;}}else showHome();}
-    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(Intent.ACTION_MAIN.equals(i.getAction()))resetHome();}
+    @Override public void onCreate(Bundle state){super.onCreate(state); prefs=getSharedPreferences("relay",MODE_PRIVATE); scale=prefs.getBoolean("large",false)?1.15f:1f; getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE); if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false); if(state!=null){Bundle positions=state.getBundle("scroll");if(positions!=null)for(String k:positions.keySet())scrollPositions.put(k,positions.getInt(k));exportId=state.getString("exportId","");ArrayList<String> h=state.getStringArrayList("history");if(h!=null)history.addAll(h);mapDraft=state.getString("mapDraft","");dialDraft=state.getString("dialDraft","");mapMode=state.getInt("mapMode",2);findQuery=state.getString("findQuery","");directoryQuery=state.getString("directoryQuery","");directoryPage=state.getString("directoryPage","");try{calendarDate=java.time.LocalDate.parse(state.getString("calendarDate",""));}catch(Exception ignored){calendarDate=java.time.LocalDate.now();}restoring=true;try{render(state.getString("page","Home"));}finally{restoring=false;}}else {showHome();receiveSharedText(getIntent());}}
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);if(Intent.ACTION_SEND.equals(i.getAction())){receiveSharedText(i);return;}setIntent(i);if(Intent.ACTION_MAIN.equals(i.getAction()))resetHome();}
+    private AlertDialog shareReview;
+    private void receiveSharedText(Intent intent){
+        if(intent==null||!Intent.ACTION_SEND.equals(intent.getAction()))return;
+        setIntent(new Intent(Intent.ACTION_MAIN));
+        if(shareReview!=null){shareReview.dismiss();shareReview=null;}
+        final String incoming;
+        try{incoming=MailCapture.sharedText(intent.getType(),intent.getCharSequenceExtra(Intent.EXTRA_TEXT));}
+        catch(RuntimeException e){toast("Only non-empty shared text up to 50,000 characters is supported.");return;}
+        String existing=prefs.getString("capture.source","");
+        boolean replace=!existing.isEmpty()&&!existing.equals(incoming);
+        String preview=incoming.length()>400?incoming.substring(0,400)+"… (preview)":incoming;
+        shareReview=new AlertDialog.Builder(this).setTitle("Capture shared text?")
+            .setMessage((replace?"Replace the current captured text? Saved entries and review drafts are unchanged.\n\n":"Review the text before keeping it.\n\n")+preview)
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton(replace?"Replace and review":"Review",(d,w)->{
+                if(!prefs.edit().putString("capture.source",incoming).commit()){toast("Could not save shared text.");return;}
+                capture();
+            }).create();
+        shareReview.show();
+    }
     @Override public void onBackPressed(){if(!page.equals("Home"))goBack();else if(!isTaskRoot())super.onBackPressed();}
     private TextView text(String s,float size,int colour){TextView t=new TextView(this);t.setText(s);t.setTextSize(size*scale);t.setTextColor(colour);t.setGravity(Gravity.CENTER_VERTICAL);t.setFontFeatureSettings("tnum");return t;}
     private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
@@ -107,7 +127,7 @@ public class HomeActivity extends Activity {
         action(content,"Files","Import documents or photographs",this::files);
         label(content,"Mail stays in your chosen email application. Ordinary does not access your inbox or account credentials.",14,MUTED);
     }
-    private void capture(){base("Capture");label(content,"Paste only the details you want to keep. Nothing is fetched or sent.",15,MUTED);
+    private void capture(){base("Capture");label(content,"Share or paste only the details you want to keep. Nothing is fetched or sent.",15,MUTED);
         EditText source=field(content,"Selected text",prefs.getString("capture.source",""),true);source.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MailCapture.MAX_TEXT)});bindDraft(source,"capture.source");
         gap(content,12);label(content,"Save to",15,MUTED);
         action(content,"Notes",null,()->captureReview(OrganiserStore.Kind.NOTE,source));

@@ -21,7 +21,12 @@ cleanup(){
   exit "$rc"
 }
 trap cleanup EXIT
-a logcat -c
+# Clearing every buffer is unsupported on some old emulator images. Retain the
+# existing crash buffer and fail closed if it cannot be read or is contaminated.
+a logcat -b crash -d > "$out/crashes-before.txt"
+if grep -q 'Process: org.relay.home' "$out/crashes-before.txt"; then
+  echo "Existing Ordinary crash in fresh emulator; invalid baseline"; exit 1
+fi
 a shell getprop ro.build.version.sdk | tee "$out/api.txt"
 a install app/build/outputs/apk/debug/app-debug.apk | tee "$out/install.txt"
 grep -q Success "$out/install.txt"
@@ -32,6 +37,9 @@ grep -q 'Status: ok' "$out/launch.txt"
 # Inspect the actual foreground window and the accessibility tree.
 python3 tests/android/smoke-ui.py "$serial" "$out" initial
 a shell cmd package set-home-activity "$component" | tee "$out/home-selection.txt"
+selected=$(a shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tr -d '\r' | tail -1)
+printf '%s\n' "$selected" | tee "$out/selected-home.txt"
+[[ "$selected" == "$component" || "$selected" == "$pkg/$pkg.HomeActivity" ]]
 a shell input keyevent KEYCODE_HOME
 python3 tests/android/smoke-ui.py "$serial" "$out" selected
 # Re-enter after force stop; no permissions granted.
