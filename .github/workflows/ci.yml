@@ -1,20 +1,7 @@
 name: Android build
 on:
   push:
-    branches: [main, 'development/**']
-    paths:
-      - 'app/**'
-      - 'tests/**'
-      - '*.gradle'
-      - 'gradle.properties'
-      - '.github/workflows/ci.yml'
   pull_request:
-    paths:
-      - 'app/**'
-      - 'tests/**'
-      - '*.gradle'
-      - 'gradle.properties'
-      - '.github/workflows/ci.yml'
   workflow_dispatch:
   workflow_call:
     inputs:
