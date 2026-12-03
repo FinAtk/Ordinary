@@ -16,14 +16,14 @@ This is pre-alpha software, not a replacement operating system or a production-r
 |---|---|
 | Home | Configurable ordered shortcuts, current-profile app directory, local Find |
 | People | Local directory, optional read-only Android contacts, native dialler and composer handoffs |
-| Organisation | Notes, local shopping list, recurring local events, timed reminder records, unified read-only device calendar with native composer |
-| Everyday tools | Camera/video and gallery handoffs; native offline calculator (SDK build and logic tests passed; calculator-specific runtime interaction pending) |
+| Organisation | Notes, local shopping list, recurring local events, timed reminders with optional approximate alerts (under validation), unified read-only device calendar with native composer |
+| Everyday tools | Camera/video and gallery handoffs; native offline calculator and session stopwatch; system alarms/timers handoff |
 | Files & capture | User-selected imports, verified copies, export; incoming text/link sharing under validation |
 | Attention | Optional message notification indicator; no notification suppression |
 | Domestic | Optional existing smart-home app selection; direct control pending |
 | Protected services | External official apps for banking, payments, identity and other services |
 
-RCS and WhatsApp rely on external apps. iMessage and FaceTime interoperability remains unresolved; FaceTime invitation links are not equivalent to native calling. Local reminders do not schedule alerts. Calendar writes require a native composer handoff. Shared lists, comprehensive recovery and direct home control are not implemented.
+RCS and WhatsApp rely on external apps. iMessage and FaceTime interoperability remains unresolved; FaceTime invitation links are not equivalent to native calling. Optional reminder notifications use inexact Android alarms; delivery is not guaranteed and runtime validation is pending. Calendar writes require a native composer handoff. Shared lists, comprehensive recovery and direct home control are not implemented.
 
 ## Design principles
 
