@@ -293,11 +293,19 @@ try:
         wanted=label.casefold()
         return node.get("package")==PKG and (text==wanted or desc==wanted or desc.startswith(wanted+", "))
     def ui_visible(label):
-        return next((n for n in ui().iter("node") if ui_match(n,label)),None)
+        return any(ui_match(n,label) for n in ui().iter("node"))
+    def editor_value(label):
+        return any(ui_match(n,label) and n.get("class")=="android.widget.EditText" for n in ui().iter("node"))
     def tap(label, scroll=False):
         for _ in range(12):
             tree=ui()
-            nodes=[n for n in tree.iter("node") if ui_match(n,label) and n.get("clickable")=="true" and n.get("enabled")=="true"]
+            parents={child:parent for parent in tree.iter() for child in parent}
+            nodes=[]
+            for n in tree.iter("node"):
+                if not ui_match(n,label) or n.get("enabled")!="true":continue
+                target=n
+                while target is not None and target.get("clickable")!="true":target=parents.get(target)
+                if target is not None and target.get("package")==PKG and target.get("enabled")=="true":nodes.append(target)
             for n in nodes:
                 bounds=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
                 if len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]-bounds[1]>=24:
@@ -320,12 +328,12 @@ try:
     tap("Reminders",scroll=True)
     tap("Watermark original",scroll=True)
     tap("Edit")
-    wait_for(lambda: ui_visible("Earlier copy"),"editor retains reviewed earlier draft")
+    wait_for(lambda: editor_value("Earlier copy"),"editor retains reviewed earlier draft")
     tap("Save")
     wait_for(lambda: ui_visible("Earlier alert already reserved"),"earlier-date confirmation shown")
     (OUT/"edit-confirmation.xml").write_text(ET.tostring(ui(),encoding="unicode"))
     tap("Keep editing")
-    wait_for(lambda: ui_visible("Earlier copy"),"keep editing returns to draft")
+    wait_for(lambda: editor_value("Earlier copy") and not ui_visible("Earlier alert already reserved"),"keep editing returns to draft")
     assert properties().get("count")=="1","Cancel unexpectedly changed record store"
     tap("Save")
     wait_for(lambda: ui_visible("Earlier alert already reserved"),"confirmation shown again")
