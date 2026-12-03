@@ -278,10 +278,10 @@ public class HomeActivity extends Activity {
                 try{mark=ReminderAlerts.watermark(this,existing.id);}
                 catch(RuntimeException invalid){alertHistoryUnavailable=true;}
                 if(ReminderPlan.Ledger.suppressesEdit(existing,entry,mark)){
-                    long requested=ReminderPlan.when(ReminderPlan.Ledger.newReminder(entry),java.time.ZoneId.systemDefault());
-                    boolean future=requested>System.currentTimeMillis();
+                    String timingProblem=ReminderPlan.Ledger.newReminderProblem(entry,java.time.ZoneId.systemDefault(),System.currentTimeMillis());
+                    boolean future=timingProblem.isEmpty();
                     String explanation="This record has an alert watermark at "+dateLabel(mark.toString())+". Ordinary will not alert for occurrences at or before it. Create a separate reminder with the edited title, details and date; the original stays unchanged.";
-                    if(!future)explanation+=" The selected time is past or invalid in this time zone. Choose a future, unambiguous time to create an alert.";
+                    if(!future)explanation+=" "+timingProblem;
                     AlertDialog warning=new AlertDialog.Builder(this).setTitle("Earlier alert already reserved")
                         .setMessage(explanation).setNegativeButton("Keep editing",null)
                         .setNeutralButton("Save without earlier alert",(d,w)->{
@@ -293,13 +293,10 @@ public class HomeActivity extends Activity {
                         warning.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(future);
                         warning.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(bb->{
                             try{
-                                OrganiserStore.Entry fresh=ReminderPlan.Ledger.newReminder(entry);
-                                if(ReminderPlan.when(fresh,java.time.ZoneId.systemDefault())<=System.currentTimeMillis()){
-                                    warning.dismiss();error.setText("Choose a future, unambiguous time for the new reminder.");return;
-                                }
+                                OrganiserStore.Entry fresh=ReminderPlan.Ledger.newReminder(entry,java.time.ZoneId.systemDefault(),System.currentTimeMillis());
                                 organiser().put(fresh);clearDraft(key);warning.dismiss();dialog.dismiss();refreshOrganiser();
                                 toast(prefs.getBoolean(ReminderAlerts.ENABLED,false)?"New reminder saved. Original unchanged.":"New reminder saved. Enable Reminder alerts to receive notifications.");
-                            }catch(Exception ex){warning.dismiss();error.setText("Could not create reminder. Your draft remains available.");}
+                            }catch(Exception ex){warning.dismiss();error.setText(ex instanceof IllegalArgumentException?ex.getMessage():"Could not create reminder. Your draft remains available.");}
                         });
                     });warning.show();return;
                 }
