@@ -48,7 +48,7 @@ final class ReminderAlerts {
     private static void cancel(Context c,boolean clearNotice){
         SharedPreferences p=state(c);AlarmManager a=c.getSystemService(AlarmManager.class);
         if(a!=null)a.cancel(intent(c,p.getLong(TOKEN,0)));
-        p.edit().remove(PENDING).putLong(TOKEN,p.getLong(TOKEN,0)+1).commit();
+        p.edit().remove(PENDING).remove("scheduledMode").putLong(TOKEN,p.getLong(TOKEN,0)+1).commit();
         if(clearNotice&&manager(c)!=null)manager(c).cancel(NOTICE);
     }
     static void reconcile(Context c,boolean reset){
@@ -71,7 +71,7 @@ final class ReminderAlerts {
                 try{a.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,operation);}
                 catch(SecurityException denied){fallback=true;a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,operation);}
             }else a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,operation);
-            p.edit().putBoolean("fallback",fallback).apply();
+            p.edit().putBoolean("fallback",fallback).putString("scheduledMode",precise&&!fallback?"precise":"approximate").apply();
         }catch(Exception ex){cancel(c,false);p.edit().putBoolean("error",true).apply();}
     }
     static void fire(Context c,long token){
@@ -82,7 +82,7 @@ final class ReminderAlerts {
         if(now<expected){reconcile(c,false);return;}
         try{
             int count=ReminderPlan.due(records(c),ZoneId.systemDefault(),expected,now,eventAlerts(c));
-            if(!p.edit().remove(PENDING).putLong(TOKEN,token+1).commit())return;
+            if(!p.edit().remove(PENDING).remove("scheduledMode").putLong(TOKEN,token+1).commit())return;
             if(count>0&&settings(c).getBoolean(ENABLED,false)&&allowed(c)){
                 Intent open=new Intent(c,HomeActivity.class).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);
                 PendingIntent content=PendingIntent.getActivity(c,NOTICE,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
