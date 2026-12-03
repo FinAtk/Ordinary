@@ -5,7 +5,9 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.net.Uri;
-import java.time.ZoneId;
+import java.time.*;
+import android.os.Bundle;
+import android.service.notification.StatusBarNotification;
 import java.util.*;
 /** One opt-in exact or approximate alarm for the next eligible reminder. All notification content is generic. */
 final class ReminderAlerts {
@@ -61,11 +63,84 @@ final class ReminderAlerts {
         // Older builds had one PendingIntent without a data URI. Cancel it on upgrade.
         cancelOperation(c,a,new Intent(c,ReminderReceiver.class).setAction(FIRE));
     }
+    private static final String MARKS="ledger.v1", OUTBOX="outbox.v1", BATCH="outbox.batch", CREATED="outbox.created", MARKER="org.relay.home.alertBatch";
+    private static void commit(SharedPreferences.Editor edit){
+        if(!edit.commit())throw new IllegalStateException("Alarm state unavailable");
+    }
+    private static SharedPreferences.Editor clearOutbox(SharedPreferences.Editor edit){
+        return edit.remove(OUTBOX).remove(BATCH).remove(CREATED);
+    }
+    private static Map<String,LocalDateTime> marks(SharedPreferences p){
+        return ReminderPlan.Ledger.decode(p.getString(MARKS,""));
+    }
     private static void cancel(Context c,boolean clearNotice){
         SharedPreferences p=state(c);AlarmManager a=c.getSystemService(AlarmManager.class);
         cancelScheduled(c,a,p.getLong(TOKEN,0));
-        p.edit().remove(PENDING).remove("scheduledMode").putLong(TOKEN,p.getLong(TOKEN,0)+1).commit();
+        SharedPreferences.Editor edit=p.edit().remove(PENDING).remove("scheduledMode").putLong(TOKEN,p.getLong(TOKEN,0)+1);
+        if(clearNotice)clearOutbox(edit);
+        commit(edit);
         if(clearNotice&&manager(c)!=null)manager(c).cancel(NOTICE);
+    }
+    /** Atomically reserve all due occurrences AND their retryable notification before
+     * consuming the alarm generation. A killed process leaves either the original
+     * pending alarm or a durable outbox, never a consumed, unrecorded delivery. */
+    private static void stage(Context c,List<OrganiserStore.Entry> all,Set<String> enabled,long expected,long now){
+        SharedPreferences p=state(c);
+        if(p.contains(OUTBOX))throw new IllegalStateException("Unfinished delivery");
+        long token=p.getLong(TOKEN,0);
+        Map<String,LocalDateTime> previous=marks(p);
+        Map<String,LocalDateTime> due=ReminderPlan.dueOccurrences(all,ZoneId.systemDefault(),expected,now,enabled,previous);
+        SharedPreferences.Editor edit=p.edit().remove(PENDING).remove("scheduledMode").putLong(TOKEN,token+1);
+        if(!due.isEmpty()){
+            edit.putString(MARKS,ReminderPlan.Ledger.encode(ReminderPlan.Ledger.advance(previous,due)))
+                .putString(OUTBOX,ReminderPlan.Ledger.encode(due))
+                .putString(BATCH,UUID.randomUUID().toString()).putLong(CREATED,now);
+        }
+        commit(edit);
+        cancelScheduled(c,c.getSystemService(AlarmManager.class),token);
+    }
+    /** A fixed notification ID, durable batch marker and active-notification lookup
+     * make retry idempotent while the original notice remains active. Android's
+     * notification service is not part of our local transaction. */
+    private static void recover(Context c,List<OrganiserStore.Entry> all,Set<String> enabled,long now){
+        SharedPreferences p=state(c);
+        if(!p.contains(OUTBOX))return;
+        String batch=p.getString(BATCH,"");
+        if(!UUID.fromString(batch).toString().equals(batch)||!p.contains(CREATED))throw new IllegalStateException("Invalid alert outbox");
+        Map<String,LocalDateTime> due=ReminderPlan.Ledger.decode(p.getString(OUTBOX,""));
+        if(due.isEmpty())throw new IllegalStateException("Empty alert outbox");
+        Map<String,LocalDateTime> recorded=marks(p);
+        for(Map.Entry<String,LocalDateTime> entry:due.entrySet()){
+            LocalDateTime mark=recorded.get(entry.getKey());
+            if(mark==null||mark.isBefore(entry.getValue()))throw new IllegalStateException("Unreserved alert outbox");
+        }
+        NotificationManager nm=manager(c);
+        if(nm==null)throw new IllegalStateException("Notification service unavailable");
+        for(StatusBarNotification active:nm.getActiveNotifications()){
+            if(active.getId()==NOTICE&&batch.equals(active.getNotification().extras.getString(MARKER))){
+                commit(clearOutbox(p.edit()));return;
+            }
+        }
+        long created=p.getLong(CREATED,0);
+        int count=0;
+        for(OrganiserStore.Entry entry:all){
+            LocalDateTime occurrence=due.get(entry.id);
+            if(occurrence!=null&&ReminderPlan.Ledger.stillEligible(entry,occurrence,enabled))count++;
+        }
+        // Already-reserved batches can be recovered after a clock rollback. Expired,
+        // disabled, edited or deleted occurrences are discarded, but marks remain.
+        if(count==0||now-created>ReminderPlan.MAX_LATE){commit(clearOutbox(p.edit()));return;}
+        Intent open=new Intent(c,HomeActivity.class).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent content=PendingIntent.getActivity(c,NOTICE,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        Bundle extras=new Bundle();extras.putString(MARKER,batch);
+        Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("Ordinary reminders").setContentText(count==1?"A local alert is due.":"Local alerts are due.")
+            .setContentIntent(content).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setOnlyAlertOnce(true).addExtras(extras).build();
+        nm.notify(NOTICE,n);
+        // Acknowledge only after submission; if interrupted, next launch checks
+        // the active batch before retrying. Never claim the user saw the notice.
+        commit(clearOutbox(p.edit()));
     }
     static void reconcile(Context c,boolean reset){
         SharedPreferences p=state(c);
@@ -73,42 +148,51 @@ final class ReminderAlerts {
             if(!settings(c).getBoolean(ENABLED,false)){cancel(c,true);return;}
             channel(c);
             if(!allowed(c)){cancel(c,true);return;}
+            List<OrganiserStore.Entry> all=records(c);
+            Set<String> enabled=eventAlerts(c);
+            long now=System.currentTimeMillis();
+            recover(c,all,enabled,now);
             if(reset)cancel(c,false);
-            long now=System.currentTimeMillis(),at=ReminderPlan.next(records(c),ZoneId.systemDefault(),now,p.getLong(PENDING,ReminderPlan.NONE),eventAlerts(c));
-            if(at==ReminderPlan.NONE){cancel(c,false);p.edit().putBoolean("error",false).apply();return;}
+            long pending=p.getLong(PENDING,ReminderPlan.NONE);
+            // Recover a due alarm if the process died before staging the batch.
+            if(pending!=ReminderPlan.NONE&&pending<=now){
+                stage(c,all,enabled,pending,now);
+                recover(c,all,enabled,now);
+            }
+            long at=ReminderPlan.next(all,ZoneId.systemDefault(),now,ReminderPlan.NONE,enabled,marks(p));
+            if(at==ReminderPlan.NONE){cancel(c,false);commit(p.edit().putBoolean("error",false));return;}
             AlarmManager a=c.getSystemService(AlarmManager.class);if(a==null)throw new IllegalStateException("Alarm service unavailable");
             long previous=p.getLong(TOKEN,0),token=previous+1;
+            // Record new generation first; an old callback can no longer stage it.
+            commit(p.edit().putLong(PENDING,at).putLong(TOKEN,token).putBoolean("error",false));
             cancelScheduled(c,a,previous);
-            if(!p.edit().putLong(PENDING,at).putLong(TOKEN,token).putBoolean("error",false).commit())throw new IllegalStateException("Alarm state unavailable");
-            long trigger=Math.max(now+1000L,at);
+            long trigger=Math.max(System.currentTimeMillis()+1000L,at);
             PendingIntent operation=intent(c,token);
-            boolean precise=mode(c)==ReminderPlan.Mode.PRECISE;
-            boolean fallback=false;
+            boolean precise=mode(c)==ReminderPlan.Mode.PRECISE,fallback=false;
             if(precise){
                 try{a.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,operation);}
                 catch(SecurityException denied){fallback=true;a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,operation);}
             }else a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,operation);
             p.edit().putBoolean("fallback",fallback).putString("scheduledMode",precise&&!fallback?"precise":"approximate").apply();
-        }catch(Exception ex){cancel(c,false);p.edit().putBoolean("error",true).apply();}
+        }catch(Exception ex){
+            // Preserve pending/ledger/outbox for the next permitted reconciliation.
+            // Core launcher and record storage must survive scheduler failure.
+            p.edit().putBoolean("error",true).apply();
+        }
     }
     static void fire(Context c,long token){
         SharedPreferences p=state(c);
         if(token!=p.getLong(TOKEN,-1))return;
-        long expected=p.getLong(PENDING,ReminderPlan.NONE),now=System.currentTimeMillis();
-        if(expected==ReminderPlan.NONE)return;
-        if(now<expected){reconcile(c,false);return;}
+        reconcile(c,false);
+    }
+    /** Existing local import is future-only; discard unposted batches, keep marks. */
+    static void afterRestore(Context c){
         try{
-            int count=ReminderPlan.due(records(c),ZoneId.systemDefault(),expected,now,eventAlerts(c));
-            if(!p.edit().remove(PENDING).remove("scheduledMode").putLong(TOKEN,token+1).commit())return;
-            cancelScheduled(c,c.getSystemService(AlarmManager.class),token);
-            if(count>0&&settings(c).getBoolean(ENABLED,false)&&allowed(c)){
-                Intent open=new Intent(c,HomeActivity.class).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                PendingIntent content=PendingIntent.getActivity(c,NOTICE,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-                Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Ordinary reminders").setContentText(count==1?"A local alert is due.":"Local alerts are due.").setContentIntent(content).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).setOnlyAlertOnce(true).build();
-                manager(c).notify(NOTICE,n);
-            }
-        }catch(Exception ex){p.edit().remove(PENDING).putBoolean("error",true).apply();}
-        finally{reconcile(c,false);}
+            SharedPreferences p=state(c);
+            commit(clearOutbox(p.edit()));
+            cancel(c,false);
+            reconcile(c,true);
+        }catch(Exception ex){state(c).edit().putBoolean("error",true).apply();}
     }
     private ReminderAlerts(){}
 }
