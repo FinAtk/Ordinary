@@ -48,3 +48,33 @@ jobs:
           name: ordinary-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Generate resolved runtime dependency inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=build/dependency-inventory
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source-revision.txt"
+          gradle --version > "$out/gradle-version.txt"
+          for config in debugRuntimeClasspath releaseRuntimeClasspath; do
+            gradle --no-daemon --console=plain :app:dependencies --configuration "$config" | tee "$out/$config.txt"
+            if grep -Eq ' FAILED($|[[:space:]])' "$out/$config.txt"; then
+              echo "Unresolved dependency in $config" >&2
+              exit 1
+            fi
+            for dep in androidx.lifecycle:lifecycle-runtime androidx.arch.core:core-runtime; do
+              name="${dep##*:}"
+              gradle --no-daemon --console=plain :app:dependencyInsight --configuration "$config" --dependency "$dep" | tee "$out/$config-$name.txt"
+              if grep -Eq 'No dependencies matching| FAILED($|[[:space:]])' "$out/$config-$name.txt"; then
+                echo "Dependency selection not established: $dep in $config" >&2
+                exit 1
+              fi
+            done
+          done
+      - name: Preserve resolved dependency inventory
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ordinary-dependency-inventory
+          path: build/dependency-inventory/
+          if-no-files-found: warn

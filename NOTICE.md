@@ -1,6 +1,6 @@
 # Acknowledgements and provenance
 
-Ordinary is an independently developed, AI-assisted project. The source review identifies Android framework APIs and AndroidX Core 1.15.0 (Apache-2.0) as implementation foundations. Gradle and the Android Gradle Plugin are build tools and are not bundled here. Dependency licences apply independently; review the complete resolved dependency graph before distributing binaries.
+Ordinary is an independently developed, AI-assisted project. The source review identifies Android framework APIs and AndroidX Core 1.15.0 (Apache-2.0) as implementation foundations. Gradle and the Android Gradle Plugin are build tools and are not bundled here. Dependency licences apply independently; review the complete resolved dependency graph before distributing binaries. See [dependency and provenance audit](docs/reviews/0.8.7-notice-audit.md) for packaged transitive components and version evidence. Published metadata requests Lifecycle Runtime 2.6.2 and Arch Core Runtime 2.2.0; the new CI dependency inventory must confirm selected versions. This is not a complete attribution inventory or a licence election.
 
 The acoustic prototypes are original synthetic waveforms; the generator and proposed haptic patterns are included in `assets/acoustic`. No third-party recordings are identified in the source documentation.
 
