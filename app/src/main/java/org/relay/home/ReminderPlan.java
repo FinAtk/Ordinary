@@ -89,7 +89,7 @@ final class ReminderPlan {
         }
         return due;
     }
-    /** Durable, compact high-water marks. Retain IDs even if a record is removed.
+    /** Durable, compact high-water marks. Retain only existing timed record IDs.
      * Earlier times for an already-delivered ID are suppressed; use a new record
      * for an intentionally earlier appointment. No clock-based pruning. */
     static final class Ledger {
@@ -115,6 +115,22 @@ final class ReminderPlan {
             Map<String,LocalDateTime> result=new TreeMap<>(before);
             due.forEach((id,at)->result.merge(id,at,(a,b)->a.isAfter(b)?a:b));
             return result;
+        }
+        /** Prune by successfully read record membership, not age, completion or alert opt-in. */
+        static Map<String,LocalDateTime> retainExisting(Map<String,LocalDateTime> before,List<OrganiserStore.Entry> records){
+            Map<String,LocalDateTime> result=new TreeMap<>();
+            for(OrganiserStore.Entry e:records){
+                if(OrganiserPlan.timed(e.kind)&&before.containsKey(e.id))result.put(e.id,before.get(e.id));
+            }
+            return result;
+        }
+        static boolean suppressesEdit(OrganiserStore.Entry original,OrganiserStore.Entry edited,LocalDateTime mark){
+            if(original==null||mark==null||!original.id.equals(edited.id)||!OrganiserPlan.timed(edited.kind))return false;
+            LocalDateTime before=LocalDateTime.parse(original.when),after=LocalDateTime.parse(edited.when);
+            return !before.equals(after)&&!after.isAfter(mark);
+        }
+        static OrganiserStore.Entry newReminder(OrganiserStore.Entry edited){
+            return OrganiserStore.create(OrganiserStore.Kind.REMINDER,edited.title,edited.body,edited.when,"");
         }
         static boolean stillEligible(OrganiserStore.Entry e,LocalDateTime occurrence,Set<String> eventAlerts){
             if(!eligible(e,eventAlerts))return false;
