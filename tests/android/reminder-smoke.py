@@ -238,6 +238,16 @@ try:
     assert state().get("ledger.v1")==saved_marks,"Unverified empty legacy store pruned ledger"
     print("PASS unverified empty legacy store preserves ledger",flush=True)
     shell("am","force-stop",PKG)
+    shell("run-as",PKG,"rm","-f","files/organiser/entries.properties")
+    assert saved_marks and state().get("ledger.v1")==saved_marks,"Missing-store fixture lost planted ledger"
+    start()
+    wait_for(lambda: state().get("pending") is None,"missing organiser cancels pending schedule")
+    assert state().get("ledger.v1")==saved_marks,"Missing store pruned ledger"
+    shell("am","force-stop",PKG)
+    start()
+    assert state().get("ledger.v1")==saved_marks,"Missing store lost ledger after restart"
+    print("PASS missing organiser preserves watermarks across restart",flush=True)
+    shell("am","force-stop",PKG)
     write("files/organiser/entries.properties",good)
     start()
     wait_for(lambda: scheduler("precise",sentinel),"verified snapshot restores scheduling")
