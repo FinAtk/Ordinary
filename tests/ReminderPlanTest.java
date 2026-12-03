@@ -4,7 +4,7 @@ import java.util.*;
 public class ReminderPlanTest {
     static int count;static void check(boolean v){if(!v)throw new AssertionError("Reminder/clock case "+count);count++;}
     static OrganiserStore.Entry e(String t,boolean done){return OrganiserStore.create(OrganiserStore.Kind.REMINDER,"Test","",t,"").completed(done);}
-    public static void main(String[] args){
+    public static void main(String[] args)throws Exception{
         ZoneId z=ZoneId.of("Australia/Melbourne");long now=Instant.parse("2026-12-03T00:00:00Z").toEpochMilli();
         var a=e("2026-12-03T11:01",false);var b=e("2026-12-03T11:02",false);var old=e("2026-12-03T10:00",false);
         long first=now+60000L;var all=List.of(b,old,a,e("2026-12-03T11:00",true));
@@ -67,6 +67,37 @@ public class ReminderPlanTest {
         check(ReminderPlan.Ledger.decode("").isEmpty());
         boolean invalid=false;try{ReminderPlan.Ledger.decode("not-an-id|2026-12-03T11:01");}catch(RuntimeException expected){invalid=true;}check(invalid);
         invalid=false;try{String encoded=ReminderPlan.Ledger.encode(marks);ReminderPlan.Ledger.decode(encoded+"\n"+encoded);}catch(RuntimeException expected){invalid=true;}check(invalid);
+        // Editing a delivered record earlier needs an explicit choice.
+        var earlier=new OrganiserStore.Entry(rescheduled.id,rescheduled.kind,rescheduled.title,rescheduled.body,a.when,"",false);
+        check(ReminderPlan.Ledger.suppressesEdit(rescheduled,earlier,marks.get(a.id)));
+        check(!ReminderPlan.Ledger.suppressesEdit(a,a,marks.get(a.id)));
+        check(!ReminderPlan.Ledger.suppressesEdit(a,rescheduled,marks.get(a.id)));
+        check(!ReminderPlan.Ledger.suppressesEdit(a,rescheduled,null));
+        var fresh=ReminderPlan.Ledger.newReminder(earlier);
+        check(!fresh.id.equals(a.id)&&fresh.kind==OrganiserStore.Kind.REMINDER&&!fresh.done&&fresh.when.equals(earlier.when)&&fresh.title.equals(earlier.title)&&fresh.body.equals(earlier.body));
+        check(ReminderPlan.next(List.of(fresh),z,now,-1,Set.of(),marks)==first);
+        // Delete durably, then prune from a successfully reopened store snapshot.
+        var directory=java.nio.file.Files.createTempDirectory("ordinary-ledger-test");
+        try{
+            var file=directory.resolve("entries.properties").toFile();
+            var store=new OrganiserStore(file);
+            store.put(a);store.put(daily);
+            var combined=ReminderPlan.Ledger.advance(marks,dailyMarks);
+            check(ReminderPlan.Ledger.retainExisting(combined,store.list()).equals(combined));
+            store.put(a.completed(true));
+            check(ReminderPlan.Ledger.retainExisting(combined,store.list()).equals(combined));
+            store.remove(a.id);
+            var pruned=ReminderPlan.Ledger.retainExisting(combined,new OrganiserStore(file).list());
+            check(!pruned.containsKey(a.id)&&pruned.containsKey(daily.id));
+            check(ReminderPlan.Ledger.decode(ReminderPlan.Ledger.encode(pruned)).equals(pruned));
+            store.put(fresh);
+            check(ReminderPlan.next(new OrganiserStore(file).list(),z,now,-1,Set.of(),pruned)==first);
+            check(ReminderPlan.Ledger.retainExisting(pruned,List.of()).isEmpty());
+        }finally{
+            try(var paths=java.nio.file.Files.walk(directory)){
+                for(var temporary:paths.sorted(java.util.Comparator.reverseOrder()).toList())java.nio.file.Files.deleteIfExists(temporary);
+            }
+        }
         StopwatchState s=new StopwatchState();check(!s.running());s.toggle(100);check(s.running()&&s.elapsed(2300)==2200);s.toggle(2300);check(!s.running()&&s.elapsed(5000)==2200);s.toggle(5000);check(s.elapsed(5900)==3100);s.reset();check(!s.running()&&s.elapsed(6000)==0);check(StopwatchState.format(3661234).equals("01:01:01.2"));
         System.out.println("Reminder and stopwatch checks: "+count);
     }
