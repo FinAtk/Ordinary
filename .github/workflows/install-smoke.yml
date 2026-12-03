@@ -12,6 +12,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - api: 26
@@ -37,7 +38,17 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Build test APK for target API
-        run: gradle --no-daemon -PcompatMinSdk=${{ matrix.minSdk }} :app:assembleDebug
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/smoke
+          for attempt in 1 2; do
+            if gradle --no-daemon -PcompatMinSdk=${{ matrix.minSdk }} :app:assembleDebug 2>&1 | tee "build/smoke/gradle-$attempt.txt"; then exit 0; fi
+            if [[ "$attempt" == 2 ]] || ! grep -Eq '429.*Too Many Requests|status code 429' "build/smoke/gradle-$attempt.txt"; then exit 1; fi
+            echo 'Retrying transient dependency HTTP 429 once'
+            sleep 20
+          done
+          exit 1
       - name: Test on Google-free Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
