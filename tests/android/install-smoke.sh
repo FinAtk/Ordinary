@@ -22,7 +22,7 @@ printf "%s\n" "$observed_home" > "$out/observed-home.txt"
 # Discover the actual enabled stock HOME activity on this disposable AOSP image.
 candidates=$(a shell cmd package query-activities --brief --user "$user" -a android.intent.action.MAIN -c android.intent.category.HOME -p com.android.launcher3 | tr -d '\r')
 printf "%s\n" "$candidates" > "$out/stock-home-candidates.txt"
-mapfile -t stock_homes < <(printf "%s\n" "$candidates" | grep -E '^com\.android\.launcher3/[A-Za-z0-9_.$]+$' | sort -u)
+mapfile -t stock_homes < <(printf "%s\n" "$candidates" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | grep -E '^com\.android\.launcher3/[A-Za-z0-9_.$]+$' | sort -u)
 [[ "${#stock_homes[@]}" -gt 0 ]] || { echo "No verified AOSP stock HOME candidate"; exit 1; }
 oldhome=""
 for candidate in "${stock_homes[@]}"; do
