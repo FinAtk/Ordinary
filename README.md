@@ -16,14 +16,14 @@ This is pre-alpha software, not a replacement operating system or a production-r
 |---|---|
 | Home | Configurable ordered shortcuts, current-profile app directory, local Find; 0.8.6 emulator recovery passed, 0.8.7 full smoke and physical recovery not verified |
 | People | Local directory, optional read-only Android contacts, native dialler and composer handoffs; physical dialler access unverified |
-| Organisation | Notes, local shopping list, recurring local events, timed reminders with optional approximate alerts (under validation), unified read-only device calendar with native composer |
+| Organisation | Notes, local shopping list, recurring local events, timed reminders and explicitly opted-in local events with approximate or requested precise alerts (runtime validation pending), unified read-only device calendar with native composer |
 | Everyday tools | Camera/video and gallery handoffs; native offline calculator and session stopwatch; system alarms/timers handoff |
 | Files & capture | User-selected imports, verified copies, export; incoming text/link sharing to notes, calendar, reminders, checklist, shopping or deliveries; explicit review required, JVM persistence checks passed; expanded emulator share test failed and remains unresolved |
 | Attention | Optional message notification indicator; no notification suppression |
 | Domestic | Optional existing smart-home app selection; direct control pending |
 | Protected services | External official apps for banking, payments, identity and other services |
 
-RCS and WhatsApp rely on external apps. iMessage and FaceTime interoperability remains unresolved; FaceTime invitation links are not equivalent to native calling. Optional reminder notifications use inexact Android alarms; delivery is not guaranteed and runtime validation is pending. Calendar writes require a native composer handoff. Shared lists, comprehensive recovery and direct home control are not implemented.
+RCS and WhatsApp rely on external apps. iMessage and FaceTime interoperability remains unresolved; FaceTime invitation links are not equivalent to native calling. Local alerts default to inexact Android alarms; precise timing is separately opt-in and falls back to approximate when special access is unavailable. Native calendar alerts remain provider-owned. The permission and recurrence increment compiled in CI at `f098831` ([build](https://github.com/FinAtk/Ordinary/actions/runs/47046576355)); generation-isolated scheduler `22ec4ad` and dedicated reminder runtime validation are pending ([runtime](https://github.com/FinAtk/Ordinary/actions/runs/47046932063)). See [local reminder implementation and limitations](docs/milestones/0.8.7-reminders.md). Delivery is not guaranteed; do not rely on Ordinary for critical alarms. Calendar writes require a native composer handoff. Shared lists, comprehensive recovery and direct home control are not implemented.
 
 ## Design principles
 
@@ -52,7 +52,7 @@ Before relying on Ordinary on a phone, verify:
 
 - Clean installation and same-key upgrade, saved-data retention, native HOME selection, stock launcher restoration, and uninstall recovery on Android 10 and recent OEM Android versions.
 - Native dialler, normal incoming/outgoing calls, carrier messaging, Wi-Fi calling and access to the native emergency interface (never place a test emergency call).
-- Alarm/notification permissions denied, granted and revoked; actual reminder timing during screen-off, Doze, reboot, time changes, force-stop and OEM battery restrictions. Current approximate reminders are not suitable for time-critical use.
+- Alarm/notification permissions denied, granted and revoked; actual reminder timing during screen-off, Doze, reboot, time changes, force-stop and OEM battery restrictions. Neither approximate nor precise local reminders have physical-device validation; do not use for time-critical tasks.
 - Android calendar and contact providers, protected banking/identity/payment apps and share-sheet handoffs, without assuming compatibility from emulator tests.
 - TalkBack, large font/display scaling, touch targets, native Back/Home gestures, keyboard and rotation. Measure cold start, responsiveness and battery use on physical hardware.
 - File picker export/import, conflict handling, recovery after process loss and real-device update safety using synthetic records only.
