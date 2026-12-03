@@ -8,9 +8,9 @@ Formerly developed under the name RELAY. The existing Android package ID and dat
 
 Ordinary is an experimental open-source Android interaction environment for communication, everyday organisation and practical utilities. It aims to support deliberate use, not engagement, while preserving stock Android's security, accessibility and emergency services.
 
-## Status — 0.8.6 development branch
+## Status — 0.8.7 development branch
 
-This is pre-alpha software, not a replacement operating system or a production-ready phone. Independent Java checks, Android SDK compilation and installation/recovery smoke tests have passed on API 29 and 35 AOSP emulators (run 47034648953); physical phone validation remains outstanding. API 26 passes compilation/lint; the runtime harness failed clearing logs before installation. No Android 8 runtime support claim. Keep a working native launcher and primary communications device available while testing.
+This is pre-alpha software, not a replacement operating system or a production-ready phone. The 0.8.6 baseline (commit `d84e768cff1b0c7ff05d2a065576b767367dbde8`) passed build, compatibility audit and installation/recovery smoke tests on AOSP API 26, 29 and 35 ([smoke run](https://github.com/FinAtk/Ordinary/actions/runs/47043450595)). The default minimum remains API 29; API 26 is experimental. The 0.8.7 changes require fresh validation; physical phone testing remains outstanding. Keep a working native launcher and primary communications device available while testing.
 
 | Area | Current source capability |
 |---|---|
@@ -18,7 +18,7 @@ This is pre-alpha software, not a replacement operating system or a production-r
 | People | Local directory, optional read-only Android contacts, native dialler and composer handoffs |
 | Organisation | Notes, local shopping list, recurring local events, timed reminders with optional approximate alerts (under validation), unified read-only device calendar with native composer |
 | Everyday tools | Camera/video and gallery handoffs; native offline calculator and session stopwatch; system alarms/timers handoff |
-| Files & capture | User-selected imports, verified copies, export; incoming text/link sharing under validation |
+| Files & capture | User-selected imports, verified copies, export; incoming text/link sharing to notes, calendar, reminders, checklist, shopping or deliveries; explicit review required, runtime validation pending |
 | Attention | Optional message notification indicator; no notification suppression |
 | Domestic | Optional existing smart-home app selection; direct control pending |
 | Protected services | External official apps for banking, payments, identity and other services |
