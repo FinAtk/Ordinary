@@ -117,6 +117,9 @@ final class ReminderPlan {
             return result;
         }
         /** Prune by successfully read record membership, not age, completion or alert opt-in. */
+        static Map<String,LocalDateTime> pruneVerified(Map<String,LocalDateTime> before,OrganiserStore.Snapshot snapshot){
+            return snapshot.verified?retainExisting(before,snapshot.entries):new TreeMap<>(before);
+        }
         static Map<String,LocalDateTime> retainExisting(Map<String,LocalDateTime> before,List<OrganiserStore.Entry> records){
             Map<String,LocalDateTime> result=new TreeMap<>();
             for(OrganiserStore.Entry e:records){
@@ -129,7 +132,18 @@ final class ReminderPlan {
             LocalDateTime before=LocalDateTime.parse(original.when),after=LocalDateTime.parse(edited.when);
             return !before.equals(after)&&!after.isAfter(mark);
         }
-        static OrganiserStore.Entry newReminder(OrganiserStore.Entry edited){
+        static String newReminderProblem(OrganiserStore.Entry edited,ZoneId zone,long now){
+            LocalDateTime local;
+            try{local=LocalDateTime.parse(edited.when);}catch(RuntimeException ex){return "Enter a valid local date and time.";}
+            int offsets=zone.getRules().getValidOffsets(local).size();
+            if(offsets==0)return "This time does not exist because the clocks move forward. Choose another local time.";
+            if(offsets>1)return "This time occurs twice because the clocks move back. Choose an unambiguous local time.";
+            if(OrganiserPlan.calendarMillis(local,zone)<=now)return "Choose a future local time for the new reminder.";
+            return "";
+        }
+        static OrganiserStore.Entry newReminder(OrganiserStore.Entry edited,ZoneId zone,long now){
+            String problem=newReminderProblem(edited,zone,now);
+            if(!problem.isEmpty())throw new IllegalArgumentException(problem);
             return OrganiserStore.create(OrganiserStore.Kind.REMINDER,edited.title,edited.body,edited.when,"");
         }
         static boolean stillEligible(OrganiserStore.Entry e,LocalDateTime occurrence,Set<String> eventAlerts){
