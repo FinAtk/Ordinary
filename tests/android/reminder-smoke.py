@@ -258,6 +258,111 @@ try:
     wait_for(lambda: state().get("ledger.v1")=="" and state().get("outbox.v1") is None,
              "deleted record watermarks durably pruned on reconciliation")
     assert not posted(),"Unexpected replay while pruning deleted records"
+    # Exercise the actual editor and delete dialogs, not a direct call to the
+    # policy helper. Preload only a synthetic saved draft to avoid keyboard/IME
+    # variability; all confirmation and delete actions go through ordinary UI.
+    shell("am","force-stop",PKG)
+    current=epoch()
+    original_id=str(uuid.uuid4())
+    original_at, mark_at, edited_at=current+7200,current+3600,current+1800
+    lines=["schema=1","count=1"]
+    for k,v in {"id":original_id,"kind":"REMINDER","title":"Watermark original","body":"Original details",
+                "when":local(original_at),"carrier":"","done":"false"}.items():
+        lines.append("0."+k+"="+v)
+    write_store(lines)
+    root=ET.Element("map")
+    for name in ("reminders.enabled","reminders.precise"):
+        ET.SubElement(root,"boolean",name=name,value="true")
+    for k,v in {"title":"Earlier copy","body":"Edited details","when":local(edited_at)}.items():
+        ET.SubElement(root,"string",name="draft."+original_id+"."+k).text=v
+    write("shared_prefs/relay.xml",ET.tostring(root,encoding="unicode"))
+    root=ET.Element("map")
+    ET.SubElement(root,"string",name="ledger.v1").text=original_id+"|"+local(mark_at)
+    ET.SubElement(root,"long",name="token",value="20000")
+    write("shared_prefs/ordinary_reminder_alarm.xml",ET.tostring(root,encoding="unicode"))
+    start()
+    wait_for(lambda: scheduler("precise",original_at),"original reminder scheduled before edit")
+    def ui():
+        shell("uiautomator","dump","/sdcard/ordinary-reminder-ui.xml")
+        raw=shell("cat","/sdcard/ordinary-reminder-ui.xml")
+        (OUT/"last-ui.xml").write_text(raw)
+        return ET.fromstring(raw)
+    def ui_match(node,label):
+        text=(node.get("text") or "").casefold()
+        desc=(node.get("content-desc") or "").casefold()
+        wanted=label.casefold()
+        return node.get("package")==PKG and (text==wanted or desc==wanted or desc.startswith(wanted+", "))
+    def ui_visible(label):
+        return next((n for n in ui().iter("node") if ui_match(n,label)),None)
+    def tap(label, scroll=False):
+        for _ in range(12):
+            tree=ui()
+            nodes=[n for n in tree.iter("node") if ui_match(n,label) and n.get("clickable")=="true" and n.get("enabled")=="true"]
+            for n in nodes:
+                bounds=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+                if len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]-bounds[1]>=24:
+                    x1,y1,x2,y2=bounds
+                    shell("input","tap",str((x1+x2)//2),str((y1+y2)//2))
+                    time.sleep(.5)
+                    return
+            if scroll:
+                sc=next((n for n in tree.iter("node") if n.get("class")=="android.widget.ScrollView" and n.get("scrollable")=="true"),None)
+                if sc is not None:
+                    x1,y1,x2,y2=map(int,re.findall(r"\d+",sc.get("bounds")))
+                    x=(x1+x2)//2
+                    shell("input","swipe",str(x),str(y2-(y2-y1)//5),str(x),str(y1+(y2-y1)//5),"350")
+            time.sleep(.5)
+        raise AssertionError("Could not tap UI action: "+label)
+    def properties():
+        raw=shell("run-as",PKG,"cat","files/organiser/entries.properties")
+        return dict(line.split("=",1) for line in raw.splitlines() if line and not line.startswith("#") and "=" in line)
+    tap("Organiser",scroll=True)
+    tap("Reminders",scroll=True)
+    tap("Watermark original",scroll=True)
+    tap("Edit")
+    wait_for(lambda: ui_visible("Earlier copy"),"editor retains reviewed earlier draft")
+    tap("Save")
+    wait_for(lambda: ui_visible("Earlier alert already reserved"),"earlier-date confirmation shown")
+    (OUT/"edit-confirmation.xml").write_text(ET.tostring(ui(),encoding="unicode"))
+    tap("Keep editing")
+    wait_for(lambda: ui_visible("Earlier copy"),"keep editing returns to draft")
+    assert properties().get("count")=="1","Cancel unexpectedly changed record store"
+    tap("Save")
+    wait_for(lambda: ui_visible("Earlier alert already reserved"),"confirmation shown again")
+    tap("Create new reminder")
+    wait_for(lambda: properties().get("count")=="2","one-tap new reminder persisted")
+    rows=properties()
+    originals=[i for i in range(2) if rows.get(f"{i}.id")==original_id]
+    copies=[i for i in range(2) if rows.get(f"{i}.title")=="Earlier copy"]
+    assert len(originals)==len(copies)==1 and originals[0]!=copies[0],"Original or fresh reminder missing"
+    oi,ci=originals[0],copies[0]
+    assert rows[f"{oi}.when"].replace("\\:",":")==local(original_at),"Original date changed"
+    assert rows[f"{ci}.when"].replace("\\:",":")==local(edited_at),"New reminder date not preserved"
+    assert rows[f"{ci}.id"]!=original_id and rows[f"{ci}.kind"]=="REMINDER","Fresh UUID not assigned"
+    assert rows[f"{ci}.body"]=="Edited details","Reviewed details lost"
+    wait_for(lambda: scheduler("precise",edited_at),"new reminder schedules without old watermark")
+    print("PASS original preserved and fresh UUID created through confirmation",flush=True)
+    # Delete the original via UI, verifying the persisted mark is removed.
+    start()
+    tap("Organiser",scroll=True)
+    tap("Reminders",scroll=True)
+    tap("Watermark original",scroll=True)
+    tap("Remove")
+    wait_for(lambda: ui_visible("Remove Watermark original?"),"delete confirmation shown")
+    tap("Remove")
+    wait_for(lambda: properties().get("count")=="1","record deleted through UI")
+    wait_for(lambda: state().get("ledger.v1")=="" and state().get("outbox.v1") is None,
+             "UI deletion removes original watermark")
+    wait_for(lambda: scheduler("precise",edited_at),"surviving reminder still scheduled")
+    # A verified, committed empty store is distinct from legacy/missing/corrupt.
+    tap("Earlier copy",scroll=True)
+    tap("Remove")
+    wait_for(lambda: ui_visible("Remove Earlier copy?"),"last-record deletion confirmation")
+    tap("Remove")
+    wait_for(lambda: properties().get("count")=="0","genuinely empty store written")
+    empty=properties()
+    assert empty.get("count")=="0" and state().get("ledger.v1")==""
+    print("PASS verified empty store and no remaining ledger marks",flush=True)
     print("PASS local reminder scheduling, delivery and recovery", flush=True)
 finally:
     for filename, args in [
