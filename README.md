@@ -10,9 +10,9 @@ Ordinary is an experimental open-source Android interaction environment for comm
 
 ## Status — 0.8.7 development branch
 
-This is pre-alpha software, not a replacement operating system or a production-ready phone. The 0.8.6 baseline (commit `d84e768cff1b0c7ff05d2a065576b767367dbde8`) passed build, compatibility audit and installation/recovery smoke tests on AOSP API 26, 29 and 35 ([smoke run](https://github.com/FinAtk/Ordinary/actions/runs/47043450595)). The default minimum remains API 29; API 26 is experimental. The 0.8.7 changes require fresh validation; physical phone testing remains outstanding. Keep a working native launcher and primary communications device available while testing.
+This is pre-alpha software, not a replacement operating system or a production-ready phone. The 0.8.6 baseline (commit `d84e768cff1b0c7ff05d2a065576b767367dbde8`) passed build, compatibility audit and installation/recovery smoke tests on AOSP API 26, 29 and 35 ([smoke run](https://github.com/FinAtk/Ordinary/actions/runs/47043450595)). The default minimum remains API 29; API 26 is experimental. The 0.8.7 application source at `71e8a93407d447be641f9922fadecbd74bf31809` passed [JVM checks and Android SDK build](https://github.com/FinAtk/Ordinary/actions/runs/47044251487) and [compatibility audit](https://github.com/FinAtk/Ordinary/actions/runs/47044251407). Expanded capture persistence tests and emulator share tests require their own passing runs. Physical phone testing remains outstanding. Keep a working native launcher and primary communications device available while testing.
 
-| Area | Current source capability |
+| Area | Current source capability and verification limits |
 |---|---|
 | Home | Configurable ordered shortcuts, current-profile app directory, local Find |
 | People | Local directory, optional read-only Android contacts, native dialler and composer handoffs |
@@ -44,9 +44,22 @@ Linux/macOS: install the prerequisites and run `gradle --no-daemon :app:assemble
 
 Independent checks: `bash tests/run.sh` or `powershell -ExecutionPolicy Bypass -File .\tests\run.ps1`. They exercise pure Java logic and parse Android Java syntax; they do not substitute for SDK compilation, instrumentation or real device tests.
 
-## Roadmap and documentation
+## Verification limits and physical-device acceptance
 
-See [development review](docs/reviews/2026-12-03.md), [roadmap](docs/ROADMAP.md), [design research](docs/DESIGN-RESEARCH.md), [design system](docs/DESIGN-SYSTEM.md), [native foundations](docs/NATIVE-FOUNDATIONS.md), [messaging](docs/MESSAGING.md), [domestic controls](docs/DOMESTIC-CONTROLS.md), and [0.8.5 changes](docs/CHANGES-0.8.5.md). Earlier design records are historical and may not reflect current implementation. See [contributing](CONTRIBUTING.md) and [security](SECURITY.md).
+The build workflow runs `bash tests/run.sh` and `gradle --no-daemon :app:assembleDebug` on push and pull request. A passing build is not proof that Android services, protected apps or hardware behave correctly. See the commit-specific Actions results.
+
+Before relying on Ordinary on a phone, verify:
+
+- Clean installation and same-key upgrade, saved-data retention, native HOME selection, stock launcher restoration, and uninstall recovery on Android 10 and recent OEM Android versions.
+- Native dialler, normal incoming/outgoing calls, carrier messaging, Wi-Fi calling and access to the native emergency interface (never place a test emergency call).
+- Alarm/notification permissions denied, granted and revoked; actual reminder timing during screen-off, Doze, reboot, time changes, force-stop and OEM battery restrictions. Current approximate reminders are not suitable for time-critical use.
+- Android calendar and contact providers, protected banking/identity/payment apps and share-sheet handoffs, without assuming compatibility from emulator tests.
+- TalkBack, large font/display scaling, touch targets, native Back/Home gestures, keyboard and rotation. Measure cold start, responsiveness and battery use on physical hardware.
+- File picker export/import, conflict handling, recovery after process loss and real-device update safety using synthetic records only.
+
+## Project documentation
+
+The maintainer's ordered development priorities supersede the historical roadmap. See [development review](docs/reviews/2026-12-03.md), [roadmap](docs/ROADMAP.md), [design research](docs/DESIGN-RESEARCH.md), [design system](docs/DESIGN-SYSTEM.md), [native foundations](docs/NATIVE-FOUNDATIONS.md), [messaging](docs/MESSAGING.md), [domestic controls](docs/DOMESTIC-CONTROLS.md), and [0.8.5 changes](docs/CHANGES-0.8.5.md). Earlier design records are historical and may not reflect current implementation. See [contributing](CONTRIBUTING.md) and [security](SECURITY.md).
 
 ## Licence and acknowledgements
 
