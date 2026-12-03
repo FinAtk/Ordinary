@@ -3,7 +3,7 @@ public class MailCaptureTest {
     private static int passed;
     static void check(boolean b,String n){if(!b)throw new AssertionError(n);passed++;System.out.println("PASS "+n);}
     static void rejects(Runnable r,String n){try{r.run();throw new AssertionError(n);}catch(IllegalArgumentException expected){check(true,n);}}
-    public static void main(String[] args){
+    public static void main(String[] args)throws Exception{
         check(MailCapture.trackingSuggestion("Tracking number: AB123456789AU").equals("AB123456789AU"),"explicit tracking label");
         check(MailCapture.trackingSuggestion("Delivery\nTRACKING ID: 1234 5678 90\nThanks").equals("1234 5678 90"),"multiline spaced reference");
         check(MailCapture.trackingSuggestion("Tracking: 123456789\nTracking: 123456789").equals("123456789"),"repeated same candidate");
@@ -38,6 +38,25 @@ public class MailCaptureTest {
         rejects(()->MailCapture.sharedText("text/plain",null),"missing text rejected");
         rejects(()->MailCapture.sharedText("text/plain","  "),"blank share rejected");
         rejects(()->MailCapture.sharedText("text/plain","x".repeat(50001)),"oversized share rejected");
+        // Verify that reviewed capture records actually persist in the existing store.
+        java.nio.file.Path directory=java.nio.file.Files.createTempDirectory("ordinary-capture-test");
+        try{
+            java.io.File file=directory.resolve("entries.properties").toFile();
+            OrganiserStore store=new OrganiserStore(file);
+            for(OrganiserStore.Kind kind:new OrganiserStore.Kind[]{OrganiserStore.Kind.NOTE,OrganiserStore.Kind.EVENT,OrganiserStore.Kind.REMINDER,OrganiserStore.Kind.TASK,OrganiserStore.Kind.SHOPPING,OrganiserStore.Kind.PARCEL}){
+                OrganiserStore.Entry draft=MailCapture.seed(kind,"Tracking: AB123456789AU");
+                String date=OrganiserPlan.timed(kind)?"2026-12-05T19:00":"";
+                OrganiserStore.Entry reviewed=new OrganiserStore.Entry(draft.id,kind,"Reviewed "+kind,draft.body,date,draft.carrier,false);
+                store.put(reviewed);
+                OrganiserStore.Entry persisted=new OrganiserStore(file).find(reviewed.id);
+                check(persisted!=null&&persisted.kind==kind&&persisted.title.equals(reviewed.title)&&persisted.body.equals(reviewed.body)&&persisted.when.equals(date)&&persisted.carrier.equals(reviewed.carrier)&&!persisted.done,"reviewed "+kind+" survives store reopen");
+            }
+            check(store.list().size()==6,"each destination retains its own record");
+        }finally{
+            try(var paths=java.nio.file.Files.walk(directory)){
+                for(java.nio.file.Path p:paths.sorted(java.util.Comparator.reverseOrder()).toList())java.nio.file.Files.deleteIfExists(p);
+            }
+        }
         System.out.println("Mail capture: "+passed+" checks passed");
     }
 }
