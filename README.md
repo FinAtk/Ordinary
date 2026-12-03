@@ -8,15 +8,16 @@ Formerly developed under the name RELAY. The existing Android package ID and dat
 
 Ordinary is an experimental open-source Android interaction environment for communication, everyday organisation and practical utilities. It aims to support deliberate use, not engagement, while preserving stock Android's security, accessibility and emergency services.
 
-## Status — 0.8.5 source preview
+## Status — 0.8.6 development branch
 
-This is pre-alpha software, not a replacement operating system or a production-ready phone. Independent Java checks are available; Android SDK compilation and on-device validation have not yet been established. Keep a working native launcher and primary communications device available while testing.
+This is pre-alpha software, not a replacement operating system or a production-ready phone. Independent Java checks, Android SDK compilation and installation/recovery smoke tests have passed on API 29 and 35 AOSP emulators (run 47032896540); physical phone validation remains outstanding. API 26 passes compilation/lint but its runtime smoke test did not pass. Keep a working native launcher and primary communications device available while testing.
 
 | Area | Current source capability |
 |---|---|
-| Home | Fixed essential shortcuts, shared visual components, local Find |
+| Home | Configurable ordered shortcuts, current-profile app directory, local Find |
 | People | Local directory, optional read-only Android contacts, native dialler and composer handoffs |
-| Organisation | Notes, local shopping list, recurring local events, timed reminder records, read-only device calendar |
+| Organisation | Notes, local shopping list, recurring local events, timed reminder records, unified read-only device calendar with native composer |
+| Everyday tools | Camera/video and gallery handoffs; native offline calculator under validation on this branch |
 | Files | User-selected imports, verified copies, export |
 | Attention | Optional message notification indicator; no notification suppression |
 | Domestic | Official Google Home app handoff; direct control pending |
