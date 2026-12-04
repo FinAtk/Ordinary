@@ -12,6 +12,17 @@ on:
       - 'gradlew*'
       - 'tests/android/**'
       - '.github/workflows/reminder-smoke.yml'
+  pull_request:
+    branches: ['development/0.8.7']
+    paths:
+      - 'app/**'
+      - 'tests/android/**'
+      - '**/*.gradle'
+      - '**/*.gradle.kts'
+      - '**/gradle.properties'
+      - 'gradle/**'
+      - 'gradlew*'
+      - '.github/workflows/reminder-smoke.yml'
   workflow_dispatch:
 permissions:
   contents: read
