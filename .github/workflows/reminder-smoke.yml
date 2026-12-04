@@ -1,11 +1,16 @@
 name: Local reminder runtime
 on:
   push:
-    branches: ['development/0.8.7']
+    branches: ['development/0.8.7', 'ci-reliability']
     paths:
       - 'app/**'
       - 'tests/android/reminder-smoke.py'
-      - '*.gradle'
+      - '**/*.gradle'
+      - '**/*.gradle.kts'
+      - '**/gradle.properties'
+      - 'gradle/**'
+      - 'gradlew*'
+      - 'tests/android/**'
       - '.github/workflows/reminder-smoke.yml'
   workflow_dispatch:
 permissions:
