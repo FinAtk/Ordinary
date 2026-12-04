@@ -1,0 +1,23 @@
+# Ordinary — current status
+4 December 2026. Accepted baseline aa3d4314e0dcc0a3689a5e0b2bb7c130983a7aaf. Not production-ready.
+ 
+| Evidence | Revision | Result |
+|---|---|---|
+| [SDK build](https://github.com/FinAtk/Ordinary/actions/runs/47200145830) | aa3d431 | Pass, compiled in CI |
+| [Smoke](https://github.com/FinAtk/Ordinary/actions/runs/47200145816) | aa3d431 | API29/35 emulator pass; API26 experimental fail, Home-return timeout, cause unresolved |
+| [Reminder runtime](https://github.com/FinAtk/Ordinary/actions/runs/47105850622) | 89ffed8 | API29/35 emulator pass; accepted unchanged source/test/workflow scope at baseline |
+| [Lint](https://github.com/FinAtk/Ordinary/actions/runs/47199913744) | 1826d93 | Pass, scoped preceding revision |
+| Physical devices | — | Unverified |
+ 
+## Known gaps
+DST dialog draft preservation; real process death during interactive deletion; physical-device validation; full NOTICE attribution review. Tracked, non-blocking for Step 2 acceptance. API26 remains experimental, no support claim.
+ 
+## Decision log
+4 December: maintainer accepted Step 2 at aa3d431. Only Step 3.1 authorised; later increments require separate written approval. Plaintext JSON with privacy warning; future encryption reserved; no drafts or attachments; additive merge only. No production interruption hooks. Main and LICENSE untouched. No changes to existing production/reminder code or assertions.
+Wave 1: step-3.1-backup-codec, ci-reliability, docs-status; maximum three open branches. Wave 2 after review/merge: shared helpers then DST test. Wave 3: NOTICE and release/design notes. Track B merges require review.
+ 
+## Current work
+Wave 1 branches created from accepted baseline. Codec limits proposed, not final. Historical fixtures not yet generated. CI reliability implementation and remaining docs pending. No new validation claimed. This status is on the docs review branch, not merged.
+ 
+## Threat model (initial)
+Imported bytes are untrusted even with a matching checksum; integrity is not authenticity. No live writes in codec. Exports may expose the People directory, phone numbers and organiser contents; plaintext warning before destination selection, no drafts or attachments. User-selected providers may sync files. Notification access is sensitive and optional; future indicator design must minimise collection, avoid message content retention and distinguish unavailable access from no notifications. No permission changes in Wave 1.
