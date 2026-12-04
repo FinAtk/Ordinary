@@ -20,8 +20,26 @@ elif [[ "$mode" == ready ]]; then
     date -u '+ready_observed_utc=%Y-%m-%dT%H:%M:%S.%NZ'
     echo 'Host emulator process PID, elapsed seconds since launch (upper bound to observed readiness), command and arguments:'
     ps -eww -o pid=,etimes=,comm=,args= | awk '$3 ~ /^(qemu-system|emulator)/ { print }'
-    echo 'Installed emulator version:'
-    timeout 5s "${ANDROID_HOME}/emulator/emulator" -version || echo 'version probe unavailable'
+    echo 'Installed emulator package revision (SDK metadata; no GUI process):'
+    sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+    if [[ -n "$sdk" && -r "$sdk/emulator/source.properties" ]]; then
+      grep -E '^Pkg\.(Revision|Desc)=' "$sdk/emulator/source.properties" || echo 'package revision unavailable'
+    elif [[ -n "$sdk" && -r "$sdk/emulator/package.xml" ]]; then
+      python3 - "$sdk/emulator/package.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+    rev = next(e for e in root.iter() if e.tag.rsplit("}", 1)[-1] == "revision")
+    parts = {e.tag.rsplit("}", 1)[-1]: e.text for e in rev}
+    print("Pkg.Revision=" + ".".join(parts.get(k, "0") for k in ("major", "minor", "micro")))
+except (OSError, ET.ParseError, StopIteration, TypeError) as exc:
+    print("package revision unavailable:", type(exc).__name__)
+PY
+    else
+      echo 'package revision unavailable'
+    fi
+    echo 'Exact launched build ID and boot duration: see emulator runner stdout.'
     serial="$(timeout 5s adb devices | awk '/^emulator-[0-9]+[[:space:]]+device$/ {print $1}')"
     if [[ "$serial" =~ ^emulator-[0-9]+$ ]]; then
       printf 'serial=%s\n' "$serial"

@@ -42,6 +42,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Observe runner resources
+        continue-on-error: true
+        env:
+          OBSERVATION_API: ${{ matrix.api }}
+        run: bash tests/android/observe-reminder-runner.sh host
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -56,11 +61,6 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Observe runner resources
-        continue-on-error: true
-        env:
-          OBSERVATION_API: ${{ matrix.api }}
-        run: bash tests/android/observe-reminder-runner.sh host
       - name: Verify real alarm and notification delivery on AOSP
         uses: reactivecircus/android-emulator-runner@v2
         with:
