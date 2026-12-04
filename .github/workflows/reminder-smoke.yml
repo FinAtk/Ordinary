@@ -68,3 +68,15 @@ jobs:
           name: reminder-runtime-api-${{ matrix.api }}
           path: build/reminder-smoke/
           if-no-files-found: warn
+  required-summary:
+    name: Reminder runtime required summary
+    runs-on: ubuntu-latest
+    if: ${{ always() }}
+    needs: [reminder]
+    steps:
+      - name: Require every gating matrix row to succeed
+        env:
+          MATRIX_RESULT: ${{ needs.reminder.result }}
+        run: |
+          printf 'Reminder runtime matrix: %s\n' "$MATRIX_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$MATRIX_RESULT" = success
