@@ -53,8 +53,16 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C historical rev-parse HEAD)" = 6c790cf82f38c900dde7d37154fd30309712a761
+          # Disposable CI-only signing identity shared by the unchanged historical
+          # application and the separately compiled instrumentation APK.
+          key="$RUNNER_TEMP/ordinary-historical-test.jks"
+          keytool -genkeypair -keystore "$key" -storetype JKS -storepass android -keypass android -alias ordinary-fixture -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Ordinary disposable fixture test" -noprompt
           cd historical
-          gradle --no-daemon :app:assembleDebug
+          gradle --no-daemon :app:assembleDebug \
+            -Pandroid.injected.signing.store.file="$key" \
+            -Pandroid.injected.signing.store.password=android \
+            -Pandroid.injected.signing.key.alias=ordinary-fixture \
+            -Pandroid.injected.signing.key.password=android
           git diff --exit-code
       - name: Cross-check exact original exporter in isolated JVM
         run: |
@@ -103,9 +111,16 @@ jobs:
           "$TOOLS/aapt" package -f -M build/codec-probe/AndroidManifest.xml -I "$JAR" -F build/codec-probe/unsigned.apk
           (cd build/codec-probe/dex && zip ../unsigned.apk classes.dex)
           "$TOOLS/zipalign" -f 4 build/codec-probe/unsigned.apk build/codec-probe/aligned.apk
-          "$TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --out build/codec-probe/probe.apk build/codec-probe/aligned.apk
-          "$TOOLS/apksigner" verify build/codec-probe/probe.apk
-          "$TOOLS/apksigner" verify historical/app/build/outputs/apk/debug/app-debug.apk
+          "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/ordinary-historical-test.jks" --ks-key-alias ordinary-fixture --ks-pass pass:android --key-pass pass:android --out build/codec-probe/probe.apk build/codec-probe/aligned.apk
+          "$TOOLS/apksigner" verify --print-certs build/codec-probe/probe.apk > build/codec-probe/probe-certs.txt
+          "$TOOLS/apksigner" verify --print-certs historical/app/build/outputs/apk/debug/app-debug.apk > build/codec-probe/app-certs.txt
+          grep -F 'Signer #1 certificate SHA-256 digest:' build/codec-probe/probe-certs.txt > build/codec-probe/probe-signer.txt
+          grep -F 'Signer #1 certificate SHA-256 digest:' build/codec-probe/app-certs.txt > build/codec-probe/app-signer.txt
+          cmp build/codec-probe/probe-signer.txt build/codec-probe/app-signer.txt
+          {
+            echo "Disposable shared CI test key; historical source unmodified; not release signing."
+            cat build/codec-probe/app-signer.txt
+          } | tee build/historical-fixtures/signing-provenance.txt
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
