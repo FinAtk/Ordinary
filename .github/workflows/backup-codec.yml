@@ -1,0 +1,101 @@
+name: Step 3.1 codec and historical fixtures
+on:
+  push:
+    branches: ['step-3.1-backup-codec']
+    paths: ['codec/**', '.github/workflows/backup-codec.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  jvm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile and run isolated codec tests
+        run: |
+          set -euo pipefail
+          mkdir -p build/codec-jvm
+          javac --release 17 -d build/codec-jvm codec/src/main/java/org/relay/backup/BackupCodec.java codec/src/test/java/org/relay/backup/BackupCodecTest.java
+          java -cp build/codec-jvm org.relay.backup.BackupCodecTest
+          java -Xmx64m -cp build/codec-jvm org.relay.backup.BackupCodecTest memory
+  historical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 35]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 530194f6dca9f67bdf8528de22c2c385a2faec60
+          path: historical
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build exact historical application
+        run: |
+          set -euo pipefail
+          test "$(git -C historical rev-parse HEAD)" = 530194f6dca9f67bdf8528de22c2c385a2faec60
+          cd historical
+          gradle --no-daemon :app:assembleDebug
+          git diff --exit-code
+      - name: Build standalone test-only instrumentation
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:?}"
+          TOOLS="$SDK/build-tools/35.0.0"
+          JAR="$SDK/platforms/android-35/android.jar"
+          test -x "$TOOLS/aapt" && test -x "$TOOLS/d8" && test -f "$JAR"
+          mkdir -p build/codec-probe/classes build/codec-probe/dex
+          cat > build/codec-probe/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.relay.backup.probe">
+            <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+            <application android:label="Ordinary historical probe" android:debuggable="true"/>
+            <instrumentation android:name="org.relay.backup.HistoricalProbe" android:targetPackage="org.relay.home"/>
+          </manifest>
+          EOF
+          javac -source 8 -target 8 -cp "$JAR" -d build/codec-probe/classes codec/src/main/java/org/relay/backup/BackupCodec.java codec/src/androidTest/java/org/relay/backup/HistoricalProbe.java
+          mapfile -t classes < <(find build/codec-probe/classes -name '*.class')
+          "$TOOLS/d8" --min-api 29 --lib "$JAR" --output build/codec-probe/dex "${classes[@]}"
+          "$TOOLS/aapt" package -f -M build/codec-probe/AndroidManifest.xml -I "$JAR" -F build/codec-probe/unsigned.apk
+          (cd build/codec-probe/dex && zip ../unsigned.apk classes.dex)
+          "$TOOLS/zipalign" -f 4 build/codec-probe/unsigned.apk build/codec-probe/aligned.apk
+          "$TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --out build/codec-probe/probe.apk build/codec-probe/aligned.apk
+          "$TOOLS/apksigner" verify build/codec-probe/probe.apk
+          "$TOOLS/apksigner" verify historical/app/build/outputs/apk/debug/app-debug.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Historical exporter and identifier checks on AOSP
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: default
+          arch: x86_64
+          disable-animations: true
+          script: bash codec/historical-fixtures.sh ${{ matrix.api }}
+      - name: Preserve fixture bytes and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: historical-schema1-api-${{ matrix.api }}
+          path: build/historical-fixtures/
+          if-no-files-found: warn
