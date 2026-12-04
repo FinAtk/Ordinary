@@ -21,3 +21,6 @@ Wave 1 branches created from accepted baseline. Codec limits proposed, not final
  
 ## Threat model (initial)
 Imported bytes are untrusted even with a matching checksum; integrity is not authenticity. No live writes in codec. Exports may expose the People directory, phone numbers and organiser contents; plaintext warning before destination selection, no drafts or attachments. User-selected providers may sync files. Notification access is sensitive and optional; future indicator design must minimise collection, avoid message content retention and distinguish unavailable access from no notifications. No permission changes in Wave 1.
+
+## Wave 1 update
+Codec specification amended at 3f9b96a4135baf17e0b92ed0b8112298f6e02458; limits not approved, implementation blocked. Source audit identifies legacy UUID and lone-surrogate compatibility questions; aggregate projections and wire-cap proof pending. CI reminder input path filters expanded at 0ee3f7218fa57b63f713fea38777643bf7c21d22; no new runtime result verified yet. Dependency reliability and required-check summary pending. No branch merged.
