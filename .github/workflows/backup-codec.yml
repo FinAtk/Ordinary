@@ -38,9 +38,10 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 530194f6dca9f67bdf8528de22c2c385a2faec60
+          ref: 6c790cf82f38c900dde7d37154fd30309712a761
           path: historical
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -51,10 +52,36 @@ jobs:
       - name: Build exact historical application
         run: |
           set -euo pipefail
-          test "$(git -C historical rev-parse HEAD)" = 530194f6dca9f67bdf8528de22c2c385a2faec60
+          test "$(git -C historical rev-parse HEAD)" = 6c790cf82f38c900dde7d37154fd30309712a761
           cd historical
           gradle --no-daemon :app:assembleDebug
           git diff --exit-code
+      - name: Cross-check exact original exporter in isolated JVM
+        run: |
+          set -euo pipefail
+          src=app/src/main/java/org/relay/home
+          mkdir -p build/original-src build/original-classes build/original-jvm build/baseline-src build/baseline-classes build/baseline-jvm build/historical-fixtures
+          for name in OrganiserStore OrganiserPlan; do
+            git -C historical show 530194f6dca9f67bdf8528de22c2c385a2faec60:$src/$name.java > build/original-src/$name.java
+            git -C historical show aa3d4314e0dcc0a3689a5e0b2bb7c130983a7aaf:$src/$name.java > build/baseline-src/$name.java
+            cmp "build/original-src/$name.java" "historical/$src/$name.java"
+          done
+          javac --release 17 -d build/original-classes build/original-src/*.java tests/historical/HistoricalJvm.java
+          java -cp build/original-classes org.relay.home.HistoricalJvm build/original-jvm
+          javac --release 17 -d build/baseline-classes build/baseline-src/*.java tests/historical/HistoricalJvm.java
+          java -cp build/baseline-classes org.relay.home.HistoricalJvm build/baseline-jvm
+          for name in empty typical edge lone-surrogate; do
+            cmp "build/original-jvm/$name.json" "build/baseline-jvm/$name.json"
+          done
+          {
+            echo "Same code, isolated harness — not historical APK evidence"
+            echo "Original source 530194f6dca9f67bdf8528de22c2c385a2faec60"
+            echo "Baseline cross-check aa3d4314e0dcc0a3689a5e0b2bb7c130983a7aaf"
+            java -version
+            sha256sum build/original-src/*.java build/baseline-src/*.java
+            sha256sum build/original-jvm/*.json build/baseline-jvm/*.json
+            echo "PASS exact original and current baseline fixture bytes match"
+          } > build/historical-fixtures/jvm-cross-check.txt 2>&1
       - name: Build standalone test-only instrumentation
         run: |
           set -euo pipefail
@@ -91,7 +118,13 @@ jobs:
           target: default
           arch: x86_64
           disable-animations: true
-          script: bash codec/historical-fixtures.sh ${{ matrix.api }}
+          script: |
+            bash codec/historical-fixtures.sh ${{ matrix.api }}
+            set -euo pipefail
+            for name in empty typical edge lone-surrogate; do
+              cmp "build/original-jvm/$name.json" "build/historical-fixtures/$name.json"
+              echo "PASS byte comparison $name" | tee -a build/historical-fixtures/jvm-cross-check.txt
+            done
       - name: Preserve fixture bytes and evidence
         if: always()
         uses: actions/upload-artifact@v4
