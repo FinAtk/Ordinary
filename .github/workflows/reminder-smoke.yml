@@ -24,6 +24,9 @@ on:
       - 'gradlew*'
       - '.github/workflows/reminder-smoke.yml'
   workflow_dispatch:
+concurrency:
+  group: ordinary-reminder-runtime
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
