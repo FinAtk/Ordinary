@@ -53,6 +53,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Observe runner resources
+        continue-on-error: true
+        env:
+          OBSERVATION_API: ${{ matrix.api }}
+        run: bash tests/android/observe-reminder-runner.sh host
       - name: Verify real alarm and notification delivery on AOSP
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -60,13 +65,23 @@ jobs:
           target: default
           arch: x86_64
           disable-animations: true
-          script: python3 tests/android/reminder-smoke.py
+          script: |
+            bash tests/android/observe-reminder-runner.sh ready || echo 'Observation unavailable; running unchanged smoke'
+            python3 tests/android/reminder-smoke.py
       - name: Preserve synthetic test evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: reminder-runtime-api-${{ matrix.api }}
           path: build/reminder-smoke/
+          if-no-files-found: warn
+      - name: Preserve runner and emulator observations
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: reminder-observation-api-${{ matrix.api }}
+          path: build/reminder-observation/
           if-no-files-found: warn
   required-summary:
     name: Reminder runtime required summary
