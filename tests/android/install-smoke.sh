@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Deliberately restricted to an isolated emulator, never a physical phone.
+# CI path-filter positive control: comment-only watched helper change; no test behaviour altered.
 serial=$(adb devices | awk '$1 ~ /^emulator-/ && $2 == "device" {print $1}')
 [[ "$serial" =~ ^emulator-[0-9]+$ ]] || { echo "Exactly one running emulator required"; exit 1; }
 a(){ adb -s "$serial" "$@"; }
