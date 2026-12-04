@@ -94,11 +94,14 @@ public final class BackupCodec {
                 next();ws();List<Object> a=new ArrayList<>();
                 int cap=("people".equals(key)||"closePeople".equals(key))?250:2000;
                 if(c==']'){next();return a;}
-                while(true){if(a.size()==cap)throw invalid("COUNT_LIMIT");a.add(value(depth+1,""));ws();if(c==']'){next();return a;}take(',');ws();}
+                while(true){if(a.size()==cap)throw invalid("COUNT_LIMIT");a.add(value(depth+1,("closePeople".equals(key)||"localEventIds".equals(key))?key:""));ws();if(c==']'){next();return a;}take(',');ws();}
             }
             if(c=='"'){
                 if(envelope&&depth==2&&"payload".equals(key)){
                     Bytes b=new Bytes(DECODED_LIMIT,"DECODED_TOO_LARGE");quoted(b::cp);return b;
+                }
+                if("id".equals(key)||"closePeople".equals(key)||"localEventIds".equals(key)){
+                    StringBuilder id=new StringBuilder();quoted(cp->{if(id.length()+Character.charCount(cp)>IDENTIFIER_LIMIT)throw invalid("IDENTIFIER_TOO_LONG");id.appendCodePoint(cp);});return id.toString();
                 }
                 return string(50000);
             }
