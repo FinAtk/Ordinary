@@ -133,13 +133,9 @@ jobs:
           target: default
           arch: x86_64
           disable-animations: true
-          script: |
-            bash codec/historical-fixtures.sh ${{ matrix.api }}
-            set -euo pipefail
-            for name in empty typical edge lone-surrogate; do
-              cmp "build/original-jvm/$name.json" "build/historical-fixtures/$name.json"
-              echo "PASS byte comparison $name" | tee -a build/historical-fixtures/jvm-cross-check.txt
-            done
+          # The emulator action executes each script line separately. Keep the
+          # fixture generation and all cmp assertions in one shell invocation.
+          script: bash -c 'set -euo pipefail; bash codec/historical-fixtures.sh ${{ matrix.api }}; for name in empty typical edge lone-surrogate; do cmp "build/original-jvm/$name.json" "build/historical-fixtures/$name.json"; echo "PASS byte comparison $name" | tee -a build/historical-fixtures/jvm-cross-check.txt; done'
       - name: Preserve fixture bytes and evidence
         if: always()
         uses: actions/upload-artifact@v4
