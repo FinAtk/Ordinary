@@ -29,8 +29,17 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: bash tests/android/resolve-debug-dependencies.sh
-      - run: gradle --no-daemon :app:assembleDebug
-      - name: Build test-only same-debug-key probe
+      - name: Build debug APK with disposable CI-only signing identity
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/ordinary-due-alert-test.jks"
+          keytool -genkeypair -keystore "$key" -storetype JKS -storepass android -keypass android -alias ordinary-fixture -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Ordinary disposable fixture test" -noprompt
+          gradle --no-daemon :app:assembleDebug \
+            -Pandroid.injected.signing.store.file="$key" \
+            -Pandroid.injected.signing.store.password=android \
+            -Pandroid.injected.signing.key.alias=ordinary-fixture \
+            -Pandroid.injected.signing.key.password=android
+      - name: Build test-only same-disposable-key probe
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:?}"
@@ -50,7 +59,7 @@ jobs:
           "$TOOLS/aapt" package -f -M build/alert-fix/AndroidManifest.xml -I "$JAR" -F build/alert-fix/unsigned.apk
           (cd build/alert-fix/dex && zip ../unsigned.apk classes.dex)
           "$TOOLS/zipalign" -f 4 build/alert-fix/unsigned.apk build/alert-fix/aligned.apk
-          "$TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out build/alert-fix/probe.apk build/alert-fix/aligned.apk
+          "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/ordinary-due-alert-test.jks" --ks-key-alias ordinary-fixture --ks-pass pass:android --key-pass pass:android --out build/alert-fix/probe.apk build/alert-fix/aligned.apk
           for item in app/build/outputs/apk/debug/app-debug.apk build/alert-fix/probe.apk; do
             "$TOOLS/apksigner" verify --print-certs "$item" | grep -F 'Signer #1 certificate SHA-256 digest:' >> build/alert-fix/signers.txt
           done
