@@ -1,0 +1,25 @@
+name: Step 3.3 reminder policy JVM
+on:
+  push:
+    branches: ['step-3.3-reminder-policy']
+    paths: ['policy/**', '.github/workflows/reminder-policy.yml']
+permissions:
+  contents: read
+jobs:
+  jvm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile and verify isolated policy
+        run: |
+          set -euo pipefail
+          mkdir -p build/policy-jvm
+          javac --release 17 -d build/policy-jvm policy/src/main/java/org/relay/restore/*.java policy/src/test/java/org/relay/restore/*.java
+          java -Xmx64m -cp build/policy-jvm org.relay.restore.ReminderRestorePolicyTest
