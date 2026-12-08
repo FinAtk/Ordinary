@@ -11,7 +11,14 @@ probe_status=${PIPESTATUS[0]}
 set -e
 # Android am instrument may exit 0 even when the test reports failure.
 if ! grep -Fq 'PASS all runtime regression cases' build/alert-fix/probe.txt || grep -Eq 'FAIL runtime regression cases|HARNESS/INFRASTRUCTURE' build/alert-fix/probe.txt; then probe_status=1; fi
+# Fail closed if any required instrumentation case was not actually executed.
+for marker in 'PASS CASE exactly once: reset twice' 'PASS CASE exactly once: reset then old alarm callback'; do
+  grep -Fxq "$marker" build/alert-fix/probe.txt || probe_status=1
+done
+test "$probe_status" = 0
+python3 tests/alert-fix/reboot-clock.py | tee build/alert-fix/reboot-clock.txt
+grep -Fxq 'PASS CASE exactly once: actual clock rollback and recross' build/alert-fix/reboot-clock.txt
+grep -Fxq 'PASS CASE exactly once: two actual reboots' build/alert-fix/reboot-clock.txt
 adb uninstall org.relay.test
 adb uninstall org.relay.home
-# External receiver/process-death diagnostic is separate from the regression gate.
-test "$probe_status" = 0
+# Timed power-off crossing and process-death diagnostics remain separate.
