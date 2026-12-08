@@ -199,8 +199,8 @@ public final class BackupCodec {
         if(!s.matches("[+-]?[0-9]{4,10}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]{1,9})?Z"))throw invalid("INVALID_TIMESTAMP");
         try{Instant.parse(s);}catch(DateTimeException e){throw invalid("INVALID_TIMESTAMP");}
     }
-    private static void refs(Object raw,int cap,Set<String> allowed)throws Invalid{
-        Set<String> seen=new HashSet<>();for(Object o:arr(raw,cap)){String id=identifier(o);if(!seen.add(id))throw invalid("DUPLICATE_REFERENCE");if(!allowed.contains(id))throw invalid("DANGLING_REFERENCE");}
+    private static void refs(Object raw,int cap)throws Invalid{
+        Set<String> seen=new HashSet<>();for(Object o:arr(raw,cap)){String id=identifier(o);if(!seen.add(id))throw invalid("DUPLICATE_REFERENCE");}
     }
     private static Decoded validate(int schema,Map<String,Object> root)throws IOException{
         if(schema==1)keys(root,"schema","entries");
@@ -225,18 +225,18 @@ public final class BackupCodec {
         long pb=0;boolean canonicalPeople=true;
         if(schema==2){
             List<Object> people=arr(root.get("people"),250);Properties p=new Properties();p.setProperty("schema","1");p.setProperty("count",Integer.toString(people.size()));
-            Set<String> personIds=new HashSet<>(),phones=new HashSet<>();int i=0;
+            Set<String> personIds=new HashSet<>();int i=0;
             for(Object item:people){
                 Map<String,Object> person=obj(item);keys(person,"id","name","phone","preferred");
                 String id=identifier(person.get("id")),name=str(person.get("name"),120),phone=str(person.get("phone"),16),route=str(person.get("preferred"),8);
-                if(!personIds.add(id)||!phones.add(phone))throw invalid("DUPLICATE_IDENTITY");
+                if(!personIds.add(id))throw invalid("DUPLICATE_IDENTITY");
                 if(name.trim().isEmpty()||name.chars().anyMatch(Character::isISOControl)||!phone.matches("\\+?[0-9]{3,15}")||!ROUTES.contains(route))throw invalid("INVALID_PERSON");
                 canonicalPeople &= UUID.fromString(id).toString().equals(id);
                 p.setProperty("id."+i++,id);String prefix="person."+id+".";
                 p.setProperty(prefix+"name",name);p.setProperty(prefix+"phone",phone);p.setProperty(prefix+"preferred",route);
             }
-            refs(root.get("closePeople"),250,personIds);Map<String,Object> prefs=obj(root.get("alertPreferences"));keys(prefs,"enabled","precise","localEventIds");
-            bool(prefs.get("enabled"));bool(prefs.get("precise"));refs(prefs.get("localEventIds"),2000,events);
+            refs(root.get("closePeople"),250);Map<String,Object> prefs=obj(root.get("alertPreferences"));keys(prefs,"enabled","precise","localEventIds");
+            bool(prefs.get("enabled"));bool(prefs.get("precise"));refs(prefs.get("localEventIds"),2000);
             pb=project(p,"RELAY correspondence");
         }
         return new Decoded(schema,root,ob<=2097152&&pb<=4194304&&canonicalPeople,ob,pb);
