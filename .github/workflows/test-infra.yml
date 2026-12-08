@@ -1,0 +1,161 @@
+name: Test infrastructure and DST draft preservation
+on:
+  push:
+    branches: ['test-infra']
+    paths: ['tests/android/**', '.github/workflows/test-infra.yml']
+concurrency:
+  group: ordinary-reminder-runtime
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  helper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests/android -p test_smoke_helpers.py -v
+      - run: python3 -m py_compile tests/android/smoke_helpers.py tests/android/smoke-ui.py tests/android/reminder-smoke.py
+  reminder:
+    needs: [helper]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        api: [29, 35]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Observe runner resources
+        continue-on-error: true
+        env:
+          OBSERVATION_API: ${{ matrix.api }}
+        run: bash tests/android/observe-reminder-runner.sh host
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Resolve debug dependencies (bounded infrastructure retry)
+        run: bash tests/android/resolve-debug-dependencies.sh
+      - name: Build debug APK against SDK 35
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify real alarm and notification delivery on AOSP
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: default
+          arch: x86_64
+          disable-animations: true
+          script: |
+            bash tests/android/observe-reminder-runner.sh ready || echo 'Observation unavailable; running unchanged smoke'
+            python3 tests/android/reminder-smoke.py
+      - name: Preserve synthetic test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reminder-runtime-api-${{ matrix.api }}
+          path: build/reminder-smoke/
+          if-no-files-found: warn
+      - name: Preserve runner and emulator observations
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: reminder-observation-api-${{ matrix.api }}
+          path: build/reminder-observation/
+          if-no-files-found: warn
+  required-summary:
+    name: Reminder runtime required summary
+    runs-on: ubuntu-latest
+    if: ${{ always() }}
+    needs: [reminder, install, helper]
+    steps:
+      - name: Require every gating matrix row to succeed
+        env:
+          MATRIX_RESULT: ${{ needs.reminder.result }}
+          INSTALL_RESULT: ${{ needs.install.result }}
+          HELPER_RESULT: ${{ needs.helper.result }}
+        run: |
+          printf 'Reminder runtime matrix: %s\n' "$MATRIX_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$MATRIX_RESULT" = success
+          test "$INSTALL_RESULT" = success
+          test "$HELPER_RESULT" = success
+
+  install:
+    needs: [helper]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - api: 29
+            minSdk: 29
+          - api: 35
+            minSdk: 29
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build test APK for target API
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/smoke
+          for attempt in 1 2; do
+            if gradle --no-daemon -PcompatMinSdk=${{ matrix.minSdk }} :app:assembleDebug 2>&1 | tee "build/smoke/gradle-$attempt.txt"; then exit 0; fi
+            if [[ "$attempt" == 2 ]] || ! grep -Eq '429.*Too Many Requests|status code 429' "build/smoke/gradle-$attempt.txt"; then exit 1; fi
+            echo 'Retrying transient dependency HTTP 429 once'
+            sleep 20
+          done
+          exit 1
+      - name: Test on Google-free Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: default
+          arch: x86_64
+          # API 29 run 47133947372: Camera2 findCameraId NPE after missing front-facing camera warning.
+          # Preserve runner defaults; explicitly provide both software cameras on API 29 only.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim ${{ matrix.api == 29 && '-camera-back emulated -camera-front emulated' || '' }}
+          disable-animations: true
+          # API29 job 144585093289: Camera2 found both camera IDs without a
+          # fatal exception; the location permission activity blocked foreground.
+          # Grant foreground location only to the stock Camera on the disposable
+          # API29 emulator; no Ordinary grants or global dialog suppression.
+          script: |
+            if [ "${{ matrix.api }}" = "29" ]; then adb shell pm grant --user 0 com.android.camera2 android.permission.ACCESS_COARSE_LOCATION && adb shell pm grant --user 0 com.android.camera2 android.permission.ACCESS_FINE_LOCATION; fi
+            bash tests/android/install-smoke.sh
+      - name: Retain test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-smoke-api-${{ matrix.api }}
+          path: build/smoke/
+          if-no-files-found: warn
