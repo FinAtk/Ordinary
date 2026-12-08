@@ -265,7 +265,17 @@ if stage == "initial":
     save("characterise-facetime-back","New person")
     home()
     click("Applications","All launchable apps in this profile")
-    _, field_node=wait_for("Find application",edit_text=True)
+    def directory_field():
+        xml,_=wait_for("Find application")
+        root=ET.fromstring(xml)
+        labels=[n for n in root.iter("node") if n.get("package")==pkg and n.get("class")=="android.widget.TextView" and n.get("text")=="Find application"]
+        fields=[n for n in root.iter("node") if n.get("package")==pkg and n.get("class")=="android.widget.EditText" and n.get("enabled")=="true"]
+        assert len(labels)==1 and len(fields)==1,"Expected separate directory label and unique editable field"
+        for node in (labels[0],fields[0]):
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",node.get("bounds")))
+            assert x2>x1 and y2>y1,"Directory label or field not visible"
+        return fields[0]
+    field_node=directory_field()
     x1,y1,x2,y2=map(int,re.findall(r"\d+",field_node.get("bounds")))
     assert x2>x1 and y2>y1,"Invalid directory input bounds"
     adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
@@ -273,8 +283,8 @@ if stage == "initial":
     save("characterise-directory-filter","No matching applications.")
     home()
     click("Applications","All launchable apps in this profile")
-    _, reset_field=wait_for("Find application",edit_text=True)
-    assert reset_field.get("text")!="OrdinaryNoMatchingAppFixtureXYZZY","Home reset retained directory search"
+    reset_field=directory_field()
+    assert (reset_field.get("text") or "")=="","Home reset did not clear directory search"
     save("characterise-directory-reset","Find application")
     home()
     print("PASS HomeActivity characterisation: denied contacts, invitation-only rejection, native Back and directory reset",flush=True)
