@@ -238,3 +238,43 @@ if stage == "initial":
     scroll_to("Tools","Utilities and settings")
     home()
     print("PASS configurable Home add, reorder, restart persistence, remove and restore",flush=True)
+
+    # HomeActivity characterisation before any decomposition: no permission
+    # grants, contact writes, message sends, calls, or external invitations.
+    # Exercise the same live controls and native Back stack on a clean install.
+    home()
+    click("Phone")
+    wait_for("Dial a number")
+    click("Browse device contacts","Optional read-only access")
+    save("characterise-contacts-ungranted","Allow read-only contact access")
+    assert find(dump(),"Find a contact") is None,"Contacts read UI exposed without permission"
+    adb("shell","input","keyevent","KEYCODE_BACK")
+    save("characterise-contacts-back","Dial a number")
+    home()
+    click("Messages")
+    save("characterise-local-correspondence","New person")
+    click("Join FaceTime call","Invitation link only")
+    save("characterise-facetime-invitation","Open invitation")
+    # Empty invitation is rejected in-place; no browser or Apple service opened.
+    click("Open invitation")
+    wait_for("Open invitation")
+    data=adb("shell","dumpsys","activity","activities")
+    resumed=[l for l in data.splitlines() if "mResumedActivity:" in l or "topResumedActivity=" in l]
+    assert any(pkg+"/" in l for l in resumed),"Empty invitation left Ordinary"
+    adb("shell","input","keyevent","KEYCODE_BACK")
+    save("characterise-facetime-back","New person")
+    home()
+    click("Applications","All launchable apps in this profile")
+    _, field_node=wait_for("Find application",edit_text=True)
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",field_node.get("bounds")))
+    assert x2>x1 and y2>y1,"Invalid directory input bounds"
+    adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+    adb("shell","input","text","OrdinaryNoMatchingAppFixtureXYZZY")
+    save("characterise-directory-filter","No matching applications.")
+    home()
+    click("Applications","All launchable apps in this profile")
+    _, reset_field=wait_for("Find application",edit_text=True)
+    assert reset_field.get("text")!="OrdinaryNoMatchingAppFixtureXYZZY","Home reset retained directory search"
+    save("characterise-directory-reset","Find application")
+    home()
+    print("PASS HomeActivity characterisation: denied contacts, invitation-only rejection, native Back and directory reset",flush=True)
