@@ -1,7 +1,10 @@
 name: Install and launch smoke test
 on:
   push:
-    branches: ['development/**']
+    branches: ['development/0.8.7', 'main']
+    paths: ['app/**', '*.gradle', 'tests/android/**', '.github/workflows/install-smoke.yml']
+  pull_request:
+    branches: ['development/0.8.7', 'main']
     paths: ['app/**', '*.gradle', 'tests/android/**', '.github/workflows/install-smoke.yml']
   workflow_dispatch:
 permissions:

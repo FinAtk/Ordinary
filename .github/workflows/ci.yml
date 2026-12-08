@@ -1,7 +1,9 @@
 name: Android build
 on:
   push:
+    branches: ['development/0.8.7', 'main']
   pull_request:
+    branches: ['development/0.8.7', 'main']
   workflow_dispatch:
   workflow_call:
     inputs:

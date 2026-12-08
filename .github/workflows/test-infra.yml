@@ -1,7 +1,10 @@
 name: Test infrastructure and DST draft preservation
 on:
   push:
-    branches: ['test-infra']
+    branches: ['development/0.8.7', 'main']
+    paths: ['tests/android/**', '.github/workflows/test-infra.yml']
+  pull_request:
+    branches: ['development/0.8.7', 'main']
     paths: ['tests/android/**', '.github/workflows/test-infra.yml']
 concurrency:
   group: ordinary-reminder-runtime
@@ -78,7 +81,7 @@ jobs:
           path: build/reminder-observation/
           if-no-files-found: warn
   required-summary:
-    name: Reminder runtime required summary
+    name: Test infrastructure required summary
     runs-on: ubuntu-latest
     if: ${{ always() }}
     needs: [reminder, install, helper]

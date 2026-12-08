@@ -1,7 +1,10 @@
 name: Accessibility baseline (selected screens)
 on:
   push:
-    branches: ['test-infra']
+    branches: ['development/0.8.7', 'main']
+    paths: ['tests/quality/accessibility.py', '.github/workflows/accessibility-baseline.yml']
+  pull_request:
+    branches: ['development/0.8.7', 'main']
     paths: ['tests/quality/accessibility.py', '.github/workflows/accessibility-baseline.yml']
 permissions:
   contents: read

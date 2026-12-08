@@ -1,7 +1,10 @@
 name: Planner and policy contract JVM
 on:
   push:
-    branches: ['test-infra']
+    branches: ['development/0.8.7', 'main']
+    paths: ['tests/contracts/**', '.github/workflows/restore-contract.yml']
+  pull_request:
+    branches: ['development/0.8.7', 'main']
     paths: ['tests/contracts/**', '.github/workflows/restore-contract.yml']
 permissions:
   contents: read

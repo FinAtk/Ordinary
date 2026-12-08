@@ -1,7 +1,10 @@
 name: Step 3.1 codec and historical fixtures
 on:
   push:
-    branches: ['step-3.1-backup-codec']
+    branches: ['development/0.8.7', 'main']
+    paths: ['codec/**', '.github/workflows/backup-codec.yml']
+  pull_request:
+    branches: ['development/0.8.7', 'main']
     paths: ['codec/**', '.github/workflows/backup-codec.yml']
   workflow_dispatch:
 permissions:
