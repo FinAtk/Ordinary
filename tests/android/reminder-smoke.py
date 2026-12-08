@@ -9,6 +9,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from smoke_helpers import adb_checked, dump_xml
 
 PKG = "org.relay.home"
 APK = "app/build/outputs/apk/debug/app-debug.apk"
@@ -20,7 +21,7 @@ assert len(serials) == 1, "Exactly one running emulator required"
 SERIAL = serials[0]
 
 def adb(*args, data=None, timeout=60):
-    return subprocess.check_output(["adb", "-s", SERIAL, *args], input=data, text=True, timeout=timeout, stderr=subprocess.STDOUT).strip()
+    return adb_checked(SERIAL, *args, timeout=timeout, data=data, capture_stderr=True, strip=True)
 
 def shell(*args):
     return adb("shell", *args)
@@ -293,9 +294,7 @@ try:
     start()
     wait_for(lambda: scheduler("precise",original_at),"original reminder scheduled before edit")
     def ui():
-        shell("uiautomator","dump","/sdcard/ordinary-reminder-ui.xml")
-        raw=shell("cat","/sdcard/ordinary-reminder-ui.xml")
-        (OUT/"last-ui.xml").write_text(raw)
+        raw=dump_xml(adb,"/sdcard/ordinary-reminder-ui.xml",OUT/"last-ui.xml")
         return ET.fromstring(raw)
     def ui_match(node,label):
         text=(node.get("text") or "").casefold()

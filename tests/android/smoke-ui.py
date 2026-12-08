@@ -1,15 +1,13 @@
 import re, subprocess, sys, time, xml.etree.ElementTree as ET
 from pathlib import Path
+from smoke_helpers import adb_checked, dump_xml
 serial, output, stage = sys.argv[1:]
 out = Path(output)
 pkg = "org.relay.home"
 def adb(*args):
-    return subprocess.check_output(["adb", "-s", serial, *args], text=True, timeout=35)
+    return adb_checked(serial, *args, timeout=35)
 def dump():
-    adb("shell", "uiautomator", "dump", "/sdcard/ordinary-smoke.xml")
-    xml = adb("shell", "cat", "/sdcard/ordinary-smoke.xml")
-    (out / (stage+"-last.xml")).write_text(xml)
-    return xml
+    return dump_xml(adb, "/sdcard/ordinary-smoke.xml", out / (stage+"-last.xml"))
 def find(xml, label, clickable=False):
     nodes = ET.fromstring(xml).iter("node")
     return next((n for n in nodes if n.get("package") == pkg
