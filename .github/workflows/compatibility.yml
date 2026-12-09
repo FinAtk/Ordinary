@@ -1,7 +1,14 @@
 name: Android compatibility audit
 on:
   push:
-    branches: ['development/**']
+    branches: ['development/0.8.7', 'main']
+    paths:
+      - 'app/**'
+      - 'tests/**'
+      - '*.gradle'
+      - '.github/workflows/compatibility.yml'
+  pull_request:
+    branches: ['development/0.8.7', 'main']
     paths:
       - 'app/**'
       - 'tests/**'

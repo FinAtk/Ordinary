@@ -1,0 +1,28 @@
+name: Step 3.2 planner JVM
+on:
+  push:
+    branches: ['step-3.2-merge-planner']
+    paths: ['codec/**', '.github/workflows/merge-planner.yml']
+permissions:
+  contents: read
+jobs:
+  jvm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile and verify codec and merge planner
+        run: |
+          set -euo pipefail
+          mkdir -p build/planner-jvm
+          javac --release 17 -d build/planner-jvm codec/src/main/java/org/relay/backup/*.java codec/src/test/java/org/relay/backup/*.java
+          java -cp build/planner-jvm org.relay.backup.BackupCodecTest
+          java -Xmx64m -cp build/planner-jvm org.relay.backup.BackupCodecTest memory
+          java -cp build/planner-jvm org.relay.backup.MergePlannerTest
+          java -Xmx64m -cp build/planner-jvm org.relay.backup.MergePlannerTest memory

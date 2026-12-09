@@ -62,8 +62,8 @@ public final class BackupCodecTest {
         check(read(legacy(entry("1-1-1-1-1","x"))).restorable,"preserve accepted noncanonical organiser identity");
         rejects("IDENTIFIER_TOO_LONG",()->read(envelope(EMPTY.replace("\"closePeople\":[]","\"closePeople\":[\""+ID+"0\"]"))));
         rejects("IDENTIFIER_TOO_LONG",()->read(envelope(EMPTY.replace("\"localEventIds\":[]","\"localEventIds\":[\""+ID+"0\"]"))));
-        rejects("DANGLING_REFERENCE",()->read(envelope(EMPTY.replace("\"closePeople\":[]","\"closePeople\":[\""+ID+"\"]"))));
-        rejects("DANGLING_REFERENCE",()->read(envelope(EMPTY.replace("\"localEventIds\":[]","\"localEventIds\":[\""+ID+"\"]"))));
+        read(envelope(EMPTY.replace("\"closePeople\":[]","\"closePeople\":[\""+ID+"\"]"))); // Resolution belongs to the merge planner.
+        read(envelope(EMPTY.replace("\"localEventIds\":[]","\"localEventIds\":[\""+ID+"\"]"))); // Resolution belongs to the merge planner.
         for(String t:List.of("2026-02-30T00:00:00Z","2026-12-04T24:00:00Z","2026-12-04T23:59:60Z","2026-12-04T00:00:00+00:00"))
             rejects("INVALID_TIMESTAMP",()->read(envelope(EMPTY.replace("2026-12-04T00:00:00Z",t))));
         check(read(envelope(EMPTY.replace("2026-12-04T00:00:00Z","+1000000000-12-31T23:59:59Z"))).restorable,"extended instant");

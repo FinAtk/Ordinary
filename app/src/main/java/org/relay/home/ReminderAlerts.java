@@ -187,13 +187,14 @@ final class ReminderAlerts {
             Set<String> enabled=eventAlerts(c);
             long now=System.currentTimeMillis();
             recover(c,all,enabled,now);
-            if(reset)cancel(c,false);
             long pending=p.getLong(PENDING,ReminderPlan.NONE);
             // Recover a due alarm if the process died before staging the batch.
             if(pending!=ReminderPlan.NONE&&pending<=now){
                 stage(c,all,enabled,pending,now);
                 recover(c,all,enabled,now);
             }
+            // Reset may replace the alarm, but must not erase a due obligation before staging it.
+            if(reset)cancel(c,false);
             long at=ReminderPlan.next(all,ZoneId.systemDefault(),now,ReminderPlan.NONE,enabled,marks(p));
             if(at==ReminderPlan.NONE){cancel(c,false);commit(p.edit().putBoolean("error",false));return;}
             AlarmManager a=c.getSystemService(AlarmManager.class);if(a==null)throw new IllegalStateException("Alarm service unavailable");
