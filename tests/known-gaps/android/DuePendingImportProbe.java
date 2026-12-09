@@ -51,7 +51,40 @@ public final class DuePendingImportProbe extends DueAlertProbe {
         } finally {file.delete();}
     }
 
+    // Model a process interruption after the durable organiser merge but before
+    // afterRestore. Uses the real store and real reconciliation, no production
+    // hook. This is not an observed process death.
+    void mergeBoundaryRecoveryCase() throws Exception {
+        final Fixture[] f={null};
+        final String imported=UUID.randomUUID().toString();
+        checkedMain(()->{
+            f[0]=seed();
+            Object store=restoreStore();
+            ClassLoader cl=c.getClassLoader();
+            Class<?> entry=Class.forName("org.relay.home.OrganiserStore$Entry",true,cl);
+            Class<?> kind=Class.forName("org.relay.home.OrganiserStore$Kind",true,cl);
+            java.lang.reflect.Constructor<?> ctor=entry.getDeclaredConstructor(String.class,kind,String.class,String.class,String.class,String.class,boolean.class);
+            ctor.setAccessible(true);
+            Object record=ctor.newInstance(imported,Enum.valueOf((Class)kind,"REMINDER"),"Synthetic historical import","",local(f[0].at),"",false);
+            check(((Integer)call(store.getClass(),"merge",new Class[]{List.class},store,Collections.singletonList(record)))==1,"NOT REACHED: durable additive merge");
+            check(exportCurrent().contains(imported),"NOT REACHED: imported record persisted");
+            check(p.getLong("pending",-1)==f[0].at&&p.getLong("token",-1)==f[0].token
+                &&!p.contains("outbox.v1")&&p.getString("ledger.v1","").isEmpty()&&notice()==null,
+                "NOT REACHED: merge boundary with original unreserved generation");
+            reconcile(false);
+        });
+        awaitNotice(true);
+        String mark=p.getString("ledger.v1","");
+        check(!mark.contains(imported),"REPLAY: recovery after merge reserved newly imported history");
+        check(mark.equals(f[0].due+"|"+local(f[0].at)),"LOSS: original due obligation not reserved");
+        check(!p.contains("outbox.v1")&&p.getLong("pending",-1)==f[0].later&&!p.getBoolean("error",false),"future sentinel or recovery failed");
+        String posted=observation();
+        checkedMain(()->{reconcile(true);oldAlarm(f[0]);});
+        unchanged(f[0],mark,posted);
+    }
+
     @Override void runRestoreCases() {
         restoreTest("additive import preserves existing due unreserved obligation",()->duePendingImportCase());
+        restoreTest("merge boundary recovery excludes imported history",()->mergeBoundaryRecoveryCase());
     }
 }

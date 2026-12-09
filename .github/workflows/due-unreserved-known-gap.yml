@@ -1,7 +1,7 @@
 name: Due-unreserved import known gap (informational)
 on:
   push:
-    branches: ['restore-outbox-fix']
+    branches: ['restore-outbox-fix', 'reminder-due-unreserved-fix']
     paths: ['tests/known-gaps/**', 'tests/alert-fix/**', 'app/src/**', '.github/workflows/due-unreserved-known-gap.yml']
 permissions:
   contents: read

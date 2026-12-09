@@ -9,7 +9,7 @@ set +e
 adb shell am instrument -w -r -e scenario restore-outbox org.relay.test/.DuePendingImportProbe | tee build/alert-fix/due-unreserved-known-gap.txt
 probe_status=${PIPESTATUS[0]}
 set -e
-for marker in 'PASS CASE additive import preserves existing due unreserved obligation' 'PASS all restore outbox cases'; do
+for marker in 'PASS CASE additive import preserves existing due unreserved obligation' 'PASS CASE merge boundary recovery excludes imported history' 'PASS all restore outbox cases'; do
   grep -Fxq "$marker" build/alert-fix/due-unreserved-known-gap.txt || probe_status=1
 done
 if grep -Eq 'FAIL restore outbox cases|HARNESS/INFRASTRUCTURE' build/alert-fix/due-unreserved-known-gap.txt; then probe_status=1; fi
