@@ -114,6 +114,13 @@ jobs:
           git hash-object app/src/main/java/org/relay/home/{OrganiserStore,OrganiserPlan,ReminderPlan}.java journal/src/main/java/org/relay/home/OwnedReminderPlan.java journal/src/test/java/org/relay/home/OwnedReminderPlanTest.java > build/journal-jvm/owned-reminder-hashes.txt
           java -Xmx64m -cp build/journal-jvm org.relay.home.OwnedReminderPlanTest | tee build/journal-jvm/owned-reminder-results.txt
           grep -Fxq 'PASS owned reminder planning: 18 assertions; real ReminderPlan and OrganiserStore; no notification submission' build/journal-jvm/owned-reminder-results.txt
+      - name: Verify atomic owned alert reservation contract
+        run: |
+          set -euo pipefail
+          javac --release 17 -cp build/journal-jvm -d build/journal-jvm journal/src/main/java/org/relay/home/OwnedAlertReservation.java journal/src/test/java/org/relay/home/OwnedAlertReservationTest.java
+          git hash-object journal/src/main/java/org/relay/home/OwnedAlertReservation.java journal/src/test/java/org/relay/home/OwnedAlertReservationTest.java > build/journal-jvm/owned-reservation-hashes.txt
+          java -Xmx64m -cp build/journal-jvm org.relay.home.OwnedAlertReservationTest | tee build/journal-jvm/owned-reservation-results.txt
+          grep -Fxq 'PASS owned alert reservation: 88 assertions; 8 atomic fault/store combinations; simulated persistence only' build/journal-jvm/owned-reservation-results.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
