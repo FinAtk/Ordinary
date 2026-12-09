@@ -6,7 +6,7 @@ from pathlib import Path
 
 DOMAINS = frozenset(("root","file","database","sharedpref","external","device_root","device_file","device_database","device_sharedpref"))
 DOT = frozenset(("database","sharedpref","device_database","device_sharedpref"))
-KINDS = {"rootonly":"root","fileonly":"file"}
+KINDS = {"rootonly":"root","externalonly":"external"}
 
 def require(condition, message):
     if not condition:

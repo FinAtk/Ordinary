@@ -8,7 +8,7 @@ import time
 import uuid
 
 OUT = Path("build/extraction-transport")
-PKGS = {k: "org.ordinary.extraction."+k for k in ("control","excluded","rootonly","fileonly")}
+PKGS = {k: "org.ordinary.extraction."+k for k in ("control","excluded","rootonly","externalonly")}
 DOMAINS = {"root","file","database","sharedpref","external",
            "device_root","device_file","device_database","device_sharedpref"}
 LOCAL = "com.android.localtransport/.LocalTransport"
@@ -28,7 +28,7 @@ def restore_expectation(kind):
     require(kind in PKGS,"unknown fixture")
     if kind=="control":
         return dict.fromkeys(DOMAINS,"match")
-    permitted={"rootonly":"root","fileonly":"file"}.get(kind)
+    permitted={"rootonly":"root","externalonly":"external"}.get(kind)
     return {d:"match" if d==permitted else "absent" for d in DOMAINS}
 
 def restore_token(text):
@@ -46,6 +46,10 @@ def backup_success(text,pkg):
 def selected(text):
     return [line.strip().removeprefix("*").strip() for line in text.splitlines()
             if line.strip().startswith("*")]
+
+def available(text):
+    return {line.strip().removeprefix("*").strip() for line in text.splitlines()
+            if line.strip().removeprefix("*").strip()==LOCAL}
 
 def main():
     require(os.environ.get("GITHUB_ACTIONS")=="true" and
@@ -77,7 +81,19 @@ def main():
         require("package:" not in shell("pm","path",pkg,allow_failure=True),
                 "fixture already present; use fresh emulator")
     # Only the AOSP local transport. No account, network backup, or device wipe.
-    shell("bmgr","list","transports")
+    # Backup service/transport registration may lag boot completion. Poll only
+    # read-only readiness before selecting the exact local component once.
+    shell("pm","path","com.android.localtransport",allow_failure=True)
+    shell("getprop","sys.boot_completed")
+    deadline=time.monotonic()+60
+    while True:
+        listing=shell("bmgr","list","transports",timeout=15)
+        if available(listing)=={LOCAL}:
+            break
+        if time.monotonic()>=deadline:
+            shell("dumpsys","backup",allow_failure=True)
+            raise RuntimeError("NOT REACHED: local transport unavailable after bounded readiness check")
+        time.sleep(2)
     shell("bmgr","transport",LOCAL)
     require(selected(shell("bmgr","list","transports"))==[LOCAL],"local transport not selected")
     shell("settings","put","secure","backup_local_transport_parameters","is_encrypted=true")
@@ -114,7 +130,7 @@ def main():
         # Metadata and each positive payload must be demonstrably successful.
         backup_success(shell("bmgr","backupnow","@pm@",timeout=180),"@pm@")
         outcomes={}
-        for kind in ("control","rootonly","fileonly","excluded"):
+        for kind in ("control","rootonly","externalonly","excluded"):
             pkg=PKGS[kind]
             require(selected(shell("bmgr","list","transports"))==[LOCAL],"transport changed")
             result=shell("bmgr","backupnow",pkg,timeout=180)
@@ -128,7 +144,7 @@ def main():
             backup_success(result,pkg)
             outcomes[kind]="BACKUP_SUCCESS"
         token=restore_token(shell("bmgr","list","sets"))
-        for kind in ("control","rootonly","fileonly","excluded"):
+        for kind in ("control","rootonly","externalonly","excluded"):
             pkg=PKGS[kind]
             if outcomes[kind]!="BACKUP_SUCCESS":
                 continue
@@ -141,9 +157,9 @@ def main():
                     "restore refused or not demonstrably successful: "+pkg)
             inspect(kind,"inspect",restore_expectation(kind))
             outcomes[kind]="RESTORE_VERIFIED"
-        require(all(outcomes[k]=="RESTORE_VERIFIED" for k in ("control","rootonly","fileonly")),
+        require(all(outcomes[k]=="RESTORE_VERIFIED" for k in ("control","rootonly","externalonly")),
                 "positive control and complementary fixtures must all restore")
-        print("PASS DIFFERENTIAL LOCAL TRANSPORT: control all nine, rootonly root, fileonly file; all nine exclusion domains covered across separate fixtures",flush=True)
+        print("PASS DIFFERENTIAL LOCAL TRANSPORT: control all nine, rootonly root, externalonly external; all nine exclusion domains covered across separate fixtures",flush=True)
         exact=outcomes["excluded"]=="RESTORE_VERIFIED"
         (OUT/"result.json").write_text(json.dumps({"api":api,"transport":LOCAL,
             "status":"PASS_LOCAL_TRANSPORT_FIXTURES_ONLY" if exact else "PARTIAL_DIFFERENTIAL_ONLY",

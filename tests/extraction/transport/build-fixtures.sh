@@ -14,7 +14,7 @@ key="${RUNNER_TEMP:?}/ordinary-extraction-fixture.jks"
 test ! -e "$key"
 trap 'rm -f "$key"' EXIT
 keytool -genkeypair -alias fixture -keyalg RSA -keysize 2048 -validity 2 -storetype JKS -keystore "$key" -storepass fixture-only -keypass fixture-only -dname "CN=Disposable Ordinary extraction fixture"
-for kind in control excluded rootonly fileonly; do
+for kind in control excluded rootonly externalonly; do
   pkg="org.ordinary.extraction.$kind"
   dir="$out/$kind"
   mkdir -p "$dir/res/xml"
@@ -49,4 +49,4 @@ EOF
   "$tools/apksigner" verify --min-sdk-version 29 --print-certs "$out/$kind.apk" >> "$out/certificates.txt"
   "$tools/aapt2" dump xmltree "$out/$kind.apk" --file AndroidManifest.xml > "$out/$kind-manifest.txt"
 done
-sha256sum "$out/control.apk" "$out/excluded.apk" "$out/rootonly.apk" "$out/fileonly.apk" > "$out/apk-hashes.txt"
+sha256sum "$out/control.apk" "$out/excluded.apk" "$out/rootonly.apk" "$out/externalonly.apk" > "$out/apk-hashes.txt"

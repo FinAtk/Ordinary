@@ -1,6 +1,7 @@
 import unittest
 from transport_probe import check_values, restore_token, backup_success, selected, DOMAINS, LOCAL, restore_expectation
 from differential_rules import variant, validate
+from transport_probe import available
 
 class TransportEvidenceTests(unittest.TestCase):
     def test_exact_domain_match(self):
@@ -28,10 +29,15 @@ class TransportEvidenceTests(unittest.TestCase):
     def test_selected_transport(self):
         self.assertEqual(selected("  other\n  * "+LOCAL),[LOCAL])
         self.assertNotEqual(selected("  "+LOCAL+"\n  * other"),[LOCAL])
+    def test_transport_availability(self):
+        self.assertEqual(available("No transports available."),set())
+        self.assertEqual(available("  "+LOCAL),{LOCAL})
+        self.assertEqual(available("  * "+LOCAL),{LOCAL})
+        self.assertEqual(available("  * "+LOCAL+"Other"),set())
     def test_complementary_expectations(self):
-        a,b=restore_expectation("rootonly"),restore_expectation("fileonly")
+        a,b=restore_expectation("rootonly"),restore_expectation("externalonly")
         self.assertEqual({d for d in DOMAINS if a[d]=="match"},{"root"})
-        self.assertEqual({d for d in DOMAINS if b[d]=="match"},{"file"})
+        self.assertEqual({d for d in DOMAINS if b[d]=="match"},{"external"})
         self.assertTrue(all(a[d]=="absent" or b[d]=="absent" for d in DOMAINS))
         check_values(a,a)
         with self.assertRaises(RuntimeError):
@@ -40,7 +46,7 @@ class TransportEvidenceTests(unittest.TestCase):
         from pathlib import Path
         for name,modern in (("ordinary_backup_rules.xml",False),("ordinary_data_extraction_rules.xml",True)):
             original=(Path("app/src/main/res/xml")/name).read_text()
-            for kind,domain in (("rootonly","root"),("fileonly","file")):
+            for kind,domain in (("rootonly","root"),("externalonly","external")):
                 with self.subTest(rule=name,kind=kind):
                     changed=variant(original,modern,kind)
                     validate(changed,modern,domain)
