@@ -7,8 +7,8 @@ on:
     branches: ['development/0.8.7', 'main']
     paths: ['tests/known-gaps/android/**', '.github/workflows/due-alert-runtime-diagnostic.yml']
 concurrency:
-  group: ordinary-reminder-runtime
-  cancel-in-progress: false
+  group: ordinary-due-alert-informational-${{ github.event.pull_request.number || github.ref }}
+  queue: max
 permissions:
   contents: read
 jobs:

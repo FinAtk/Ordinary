@@ -1,7 +1,7 @@
 name: Local reminder runtime
 on:
   push:
-    branches: ['development/0.8.7', 'main']
+    branches: ['development/0.8.7', 'ci-reliability']
     paths:
       - 'app/**'
       - 'tests/android/reminder-smoke.py'
@@ -12,16 +12,39 @@ on:
       - 'gradlew*'
       - 'tests/android/**'
       - '.github/workflows/reminder-smoke.yml'
+      - 'tests/ci/**'
   pull_request:
-    branches: ['development/0.8.7', 'main']
+    branches: ['development/0.8.7']
   workflow_dispatch:
 concurrency:
-  group: ordinary-reminder-runtime
-  cancel-in-progress: false
+  group: ordinary-reminder-runtime-required
+  queue: max
 permissions:
   contents: read
 jobs:
+  classify:
+    name: Reminder runtime change classification
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.classify.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test conservative diff classification
+        run: python3 -m unittest discover -s tests/ci -p 'test_reminder_gate.py' -v
+      - name: Classify complete PR diff
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 tests/ci/reminder_gate.py
   reminder:
+    needs: [classify]
+    if: ${{ always() && !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.mode != 'docs-only') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -83,11 +106,21 @@ jobs:
     name: Reminder runtime required summary
     runs-on: ubuntu-latest
     if: ${{ always() }}
-    needs: [reminder]
+    needs: [classify, reminder]
     steps:
-      - name: Require every gating matrix row to succeed
+      - name: Require classified intentional skip or every gating matrix row to succeed
         env:
+          CLASSIFY_RESULT: ${{ needs.classify.result }}
+          MODE: ${{ needs.classify.outputs.mode }}
           MATRIX_RESULT: ${{ needs.reminder.result }}
         run: |
-          printf 'Reminder runtime matrix: %s\n' "$MATRIX_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$MATRIX_RESULT" = success
+          set -euo pipefail
+          printf 'Classification: %s (%s); reminder runtime matrix: %s\n' "$MODE" "$CLASSIFY_RESULT" "$MATRIX_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$CLASSIFY_RESULT" = success
+          case "$MODE:$MATRIX_RESULT" in
+            docs-only:skipped)
+              echo 'Intentional documentation-only skip; no emulator validation claimed.' | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            full:success)
+              echo 'Reminder runtime matrix: success' | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            *) echo 'Unexpected classifier or matrix outcome' >&2; exit 1 ;;
+          esac

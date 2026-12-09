@@ -6,9 +6,6 @@ on:
   pull_request:
     branches: ['development/0.8.7', 'main']
     paths: ['tests/android/**', '.github/workflows/test-infra.yml']
-concurrency:
-  group: ordinary-reminder-runtime
-  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -22,6 +19,9 @@ jobs:
       - run: python3 -m unittest discover -s tests/android -p test_smoke_helpers.py -v
       - run: python3 -m py_compile tests/android/smoke_helpers.py tests/android/smoke-ui.py tests/android/reminder-smoke.py
   reminder:
+    concurrency:
+      group: ordinary-test-infra-required-reminder-${{ github.event.pull_request.number || github.ref }}-${{ matrix.api }}
+      queue: max
     needs: [helper]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -98,6 +98,9 @@ jobs:
           test "$HELPER_RESULT" = success
 
   install:
+    concurrency:
+      group: ordinary-test-infra-required-install-${{ github.event.pull_request.number || github.ref }}-${{ matrix.api }}
+      queue: max
     needs: [helper]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -126,18 +129,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Resolve debug dependencies (bounded infrastructure retry)
+        run: bash tests/android/resolve-debug-dependencies.sh
       - name: Build test APK for target API
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p build/smoke
-          for attempt in 1 2; do
-            if gradle --no-daemon -PcompatMinSdk=${{ matrix.minSdk }} :app:assembleDebug 2>&1 | tee "build/smoke/gradle-$attempt.txt"; then exit 0; fi
-            if [[ "$attempt" == 2 ]] || ! grep -Eq '429.*Too Many Requests|status code 429' "build/smoke/gradle-$attempt.txt"; then exit 1; fi
-            echo 'Retrying transient dependency HTTP 429 once'
-            sleep 20
-          done
-          exit 1
+          gradle --no-daemon -PcompatMinSdk=${{ matrix.minSdk }} :app:assembleDebug 2>&1 | tee build/smoke/gradle-build.txt
       - name: Test on Google-free Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -160,10 +159,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: install-smoke-api-${{ matrix.api }}
-          path: build/smoke/
+          path: |
+            build/smoke/
+            build/reminder-observation/dependency-resolution/
           if-no-files-found: warn
 
   informational-dst:
+    concurrency:
+      group: ordinary-test-infra-info-dst-${{ github.event.pull_request.number || github.ref }}-${{ matrix.api }}
+      queue: max
     name: Informational DST draft preservation (${{ matrix.api }})
     env:
       ORDINARY_INFORMATIONAL_DST: '1'
@@ -228,6 +232,9 @@ jobs:
           if-no-files-found: warn
 
   informational-home:
+    concurrency:
+      group: ordinary-test-infra-info-home-${{ github.event.pull_request.number || github.ref }}-${{ matrix.api }}
+      queue: max
     name: Informational HomeActivity characterisation (${{ matrix.api }})
     env:
       ORDINARY_INFORMATIONAL_HOME: '1'
@@ -259,18 +266,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Resolve debug dependencies (bounded infrastructure retry)
+        run: bash tests/android/resolve-debug-dependencies.sh
       - name: Build test APK for target API
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p build/smoke
-          for attempt in 1 2; do
-            if gradle --no-daemon -PcompatMinSdk=${{ matrix.minSdk }} :app:assembleDebug 2>&1 | tee "build/smoke/gradle-$attempt.txt"; then exit 0; fi
-            if [[ "$attempt" == 2 ]] || ! grep -Eq '429.*Too Many Requests|status code 429' "build/smoke/gradle-$attempt.txt"; then exit 1; fi
-            echo 'Retrying transient dependency HTTP 429 once'
-            sleep 20
-          done
-          exit 1
+          gradle --no-daemon -PcompatMinSdk=${{ matrix.minSdk }} :app:assembleDebug 2>&1 | tee build/smoke/gradle-build.txt
       - name: Test on Google-free Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -294,5 +297,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: informational-home-api-${{ matrix.api }}
-          path: build/smoke/
+          path: |
+            build/smoke/
+            build/reminder-observation/dependency-resolution/
           if-no-files-found: warn
