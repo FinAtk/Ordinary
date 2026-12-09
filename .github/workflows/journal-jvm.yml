@@ -51,6 +51,19 @@ jobs:
           git hash-object journal/src/main/java/org/relay/journal/JournalFrame.java journal/src/test/java/org/relay/journal/JournalFrameTest.java > build/journal-jvm/frame-hashes.txt
           java -Xmx64m -cp build/journal-jvm org.relay.journal.JournalFrameTest | tee build/journal-jvm/frame-results.txt
           grep -Fxq 'PASS journal frame: 1212 assertions; synthetic frame/checkpoint evidence only' build/journal-jvm/frame-results.txt
+      - name: Verify two-slot checkpoint protocol
+        run: |
+          set -euo pipefail
+          javac --release 17 -cp build/journal-jvm -d build/journal-jvm journal/src/main/java/org/relay/journal/CheckpointStore.java journal/src/test/java/org/relay/journal/CheckpointStoreTest.java
+          git hash-object journal/src/main/java/org/relay/journal/CheckpointStore.java journal/src/test/java/org/relay/journal/CheckpointStoreTest.java > build/journal-jvm/checkpoint-hashes.txt
+          java -Xmx64m -cp build/journal-jvm org.relay.journal.CheckpointStoreTest | tee build/journal-jvm/checkpoint-results.txt
+          grep -Eq '^PASS two-slot checkpoint protocol: [0-9]+ assertions; 80 fault/transition combinations; simulated durability only
+        if: always()
+        with:
+          name: journal-jvm-evidence
+          path: build/journal-jvm/*.txt
+          if-no-files-found: error
+ build/journal-jvm/checkpoint-results.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
