@@ -55,8 +55,9 @@ public final class CheckpointStoreTest {
         var prepared=prepare(b,m,b.before(),all,all,true);
         var applying=beginApply(prepared);
         var promoted=promotionVerified(applying,Target.ORGANISER,b.after().get(Target.ORGANISER));
-        var complete=promoted;
-        for(Target t:all)complete=promotionVerified(complete,t,b.after().get(t));
+        var accumulated=promoted;
+        for(Target t:all)accumulated=promotionVerified(accumulated,t,b.after().get(t));
+        final State complete=accumulated;
         var committed=commit(complete,b.after(),"a".repeat(64),true);
         var replanning=beginReplan(committed);
         var safe=alertsVerified(replanning,true);
