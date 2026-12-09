@@ -128,6 +128,13 @@ jobs:
           git hash-object journal/src/main/java/org/relay/home/OwnedAlertAcknowledgement.java journal/src/test/java/org/relay/home/OwnedAlertAcknowledgementTest.java > build/journal-jvm/owned-ack-hashes.txt
           java -Xmx64m -cp build/journal-jvm org.relay.home.OwnedAlertAcknowledgementTest | tee build/journal-jvm/owned-ack-results.txt
           grep -Fxq 'PASS owned alert acknowledgement: 56 assertions; 6 interruption cases; dismissal ambiguity retained; simulated service only' build/journal-jvm/owned-ack-results.txt
+      - name: Verify future-only owned reminder handover
+        run: |
+          set -euo pipefail
+          javac --release 17 -cp build/journal-jvm -d build/journal-jvm journal/src/main/java/org/relay/home/OwnedFuturePlan.java journal/src/test/java/org/relay/home/OwnedFuturePlanTest.java
+          git hash-object journal/src/main/java/org/relay/home/OwnedFuturePlan.java journal/src/test/java/org/relay/home/OwnedFuturePlanTest.java > build/journal-jvm/owned-future-hashes.txt
+          java -Xmx64m -cp build/journal-jvm org.relay.home.OwnedFuturePlanTest | tee build/journal-jvm/owned-future-results.txt
+          grep -Fxq 'PASS owned future planning: 29 assertions; existing planner and restore policy; no alarm scheduling' build/journal-jvm/owned-future-results.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
