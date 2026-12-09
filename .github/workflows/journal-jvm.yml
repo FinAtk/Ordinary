@@ -93,6 +93,13 @@ jobs:
           git hash-object journal/src/test/java/org/relay/journal/StoredLifecycleTest.java > build/journal-jvm/stored-lifecycle-hashes.txt
           java -Xmx64m -cp build/journal-jvm org.relay.journal.StoredLifecycleTest | tee build/journal-jvm/stored-lifecycle-results.txt
           grep -Fxq 'PASS stored lifecycle: 40 assertions; host restart fixtures only' build/journal-jvm/stored-lifecycle-results.txt
+      - name: Verify persisted ownership frame
+        run: |
+          set -euo pipefail
+          javac --release 17 -cp build/journal-jvm -d build/journal-jvm journal/src/test/java/org/relay/backup/OwnershipFrameTest.java
+          git hash-object journal/src/main/java/org/relay/journal/RestoreOwnership.java journal/src/test/java/org/relay/backup/OwnershipFrameTest.java > build/journal-jvm/ownership-frame-hashes.txt
+          java -Xmx64m -cp build/journal-jvm org.relay.backup.OwnershipFrameTest | tee build/journal-jvm/ownership-frame-results.txt
+          grep -Eq '^PASS persisted ownership frame: [0-9]+ assertions; 2000-row fixture; no scheduler evidence$' build/journal-jvm/ownership-frame-results.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

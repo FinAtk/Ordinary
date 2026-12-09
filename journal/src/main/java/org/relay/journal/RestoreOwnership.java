@@ -12,6 +12,10 @@ import java.util.*;
 public final class RestoreOwnership {
     private RestoreOwnership() {}
     private static final int MAX_ROWS=2000;
+    // 2000 rows * at most 248 bytes plus bounded header/token.
+    // Experimental private host record, not a portable backup limit.
+    public static final int MAX_FRAME_BYTES=512*1024;
+    private static final String DOMAIN="ordinary-restore-ownership-model-v1";
     public enum Origin { EXISTING, ADD }
     public record Timed(String id, RestoreContract.Kind kind, String when, boolean done) {
         public Timed {
@@ -67,11 +71,11 @@ public final class RestoreOwnership {
         public boolean oldGenerationMayConsider(String id,long callbackGeneration) {
             return pendingEpoch!=-1 && callbackGeneration==generation && existing.containsKey(id);
         }
-        public String digest() {
+        public byte[] encode() {
             try {
                 var bytes=new ByteArrayOutputStream();
                 try(var out=new DataOutputStream(bytes)) {
-                    out.writeUTF("ordinary-restore-ownership-model-v1");
+                    out.writeUTF(DOMAIN);
                     out.writeUTF(transaction.toString());out.writeLong(start.epochMillis());
                     out.writeUTF(start.zone());out.writeInt(start.offsetSeconds());out.writeUTF(start.local().toString());
                     out.writeUTF(snapshotToken);out.writeLong(generation);out.writeLong(pendingEpoch);
@@ -83,8 +87,14 @@ public final class RestoreOwnership {
                         }
                     }
                 }
-                return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray()));
-            } catch(Exception ex){throw new IllegalStateException(ex);}
+                byte[] frame=bytes.toByteArray();
+                require(frame.length<=MAX_FRAME_BYTES,"Ownership frame limit");
+                return frame;
+            } catch(IOException ex){throw new IllegalStateException(ex);}
+        }
+        public String digest() {
+            try {return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(encode()));}
+            catch(java.security.NoSuchAlgorithmException ex){throw new AssertionError(ex);}
         }
         /** Independent marker is an adapter assumption, not proof of fsync. */
         public boolean matches(JournalMachine.Binding binding,JournalMachine.Marker marker) {
@@ -92,6 +102,45 @@ public final class RestoreOwnership {
                 && start.equals(binding.start()) && digest().equals(binding.obligations())
                 && marker.equals(JournalMachine.Marker.of(binding)) && start.rulesStillAgree();
         }
+    }
+    /** Decode the exact existing digest preimage under independently recovered
+     * authority. Never infer ownership from the merged live store. */
+    public static Projection decode(InputStream source,JournalMachine.Binding binding,
+                                    JournalMachine.Marker marker)throws IOException{
+        if(source==null||binding==null||marker==null||!marker.matches(binding)||!binding.start().rulesStillAgree())
+            throw new IOException("Missing independent ownership authority");
+        byte[] frame=source.readNBytes(MAX_FRAME_BYTES+1);
+        if(frame.length>MAX_FRAME_BYTES)throw new IOException("Ownership frame limit");
+        try{
+            String actual=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(frame));
+            if(!actual.equals(binding.obligations()))throw new IOException("Ownership digest mismatch");
+            var in=new DataInputStream(new ByteArrayInputStream(frame));
+            if(!DOMAIN.equals(in.readUTF()))throw new IOException("Ownership version");
+            UUID transaction=UUID.fromString(in.readUTF());
+            long epoch=in.readLong();String zone=in.readUTF();int offset=in.readInt();
+            var start=new JournalMachine.Start(epoch,zone,offset,LocalDateTime.parse(in.readUTF()));
+            String token=in.readUTF();long generation=in.readLong(),pendingEpoch=in.readLong();
+            var seen=new HashSet<String>();var existing=readRows(in,seen);var additions=readRows(in,seen);
+            if(in.read()!=-1)throw new IOException("Trailing ownership data");
+            var projection=new Projection(transaction,start,token,generation,pendingEpoch,existing,additions);
+            if(!projection.matches(binding,marker)||!Arrays.equals(frame,projection.encode()))
+                throw new IOException("Noncanonical or mismatched ownership");
+            return projection;
+        }catch(IllegalArgumentException|java.time.DateTimeException ex){throw new IOException("Invalid ownership fields",ex);}
+        catch(java.security.NoSuchAlgorithmException ex){throw new AssertionError(ex);}
+    }
+    private static Map<String,Timed> readRows(DataInputStream in,Set<String> seen)throws IOException{
+        int count=in.readInt();
+        if(count<0||count>MAX_ROWS-seen.size())throw new IOException("Ownership row limit");
+        var rows=new TreeMap<String,Timed>();String previous=null;
+        for(int i=0;i<count;i++){
+            String id=in.readUTF();var kind=RestoreContract.Kind.valueOf(in.readUTF());
+            String when=in.readUTF();int done=in.readUnsignedByte();
+            if(done>1||!seen.add(id)||(previous!=null&&previous.compareTo(id)>=0))
+                throw new IOException("Invalid ownership row");
+            rows.put(id,new Timed(id,kind,when,done==1));previous=id;
+        }
+        return rows;
     }
     /** Recompute the real planner under the caller's verified snapshot. Full
      * reviewed plan/choices and exact byte digests must still be independently
