@@ -121,6 +121,13 @@ jobs:
           git hash-object journal/src/main/java/org/relay/home/OwnedAlertReservation.java journal/src/test/java/org/relay/home/OwnedAlertReservationTest.java > build/journal-jvm/owned-reservation-hashes.txt
           java -Xmx64m -cp build/journal-jvm org.relay.home.OwnedAlertReservationTest | tee build/journal-jvm/owned-reservation-results.txt
           grep -Fxq 'PASS owned alert reservation: 88 assertions; 8 atomic fault/store combinations; simulated persistence only' build/journal-jvm/owned-reservation-results.txt
+      - name: Verify owned alert acknowledgement contract
+        run: |
+          set -euo pipefail
+          javac --release 17 -cp build/journal-jvm -d build/journal-jvm journal/src/main/java/org/relay/home/OwnedAlertAcknowledgement.java journal/src/test/java/org/relay/home/OwnedAlertAcknowledgementTest.java
+          git hash-object journal/src/main/java/org/relay/home/OwnedAlertAcknowledgement.java journal/src/test/java/org/relay/home/OwnedAlertAcknowledgementTest.java > build/journal-jvm/owned-ack-hashes.txt
+          java -Xmx64m -cp build/journal-jvm org.relay.home.OwnedAlertAcknowledgementTest | tee build/journal-jvm/owned-ack-results.txt
+          grep -Fxq 'PASS owned alert acknowledgement: 56 assertions; 6 interruption cases; dismissal ambiguity retained; simulated service only' build/journal-jvm/owned-ack-results.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
