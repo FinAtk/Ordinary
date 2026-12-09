@@ -1,0 +1,37 @@
+name: Step 3.4a journal JVM
+on:
+  push:
+    branches: ['step-3.4a-journal']
+    paths: ['journal/**', '.github/workflows/journal-jvm.yml']
+permissions:
+  contents: read
+jobs:
+  journal-jvm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify isolated protected baseline and run JVM model
+        run: |
+          set -euo pipefail
+          mkdir -p build/journal-jvm
+          git rev-parse HEAD | tee build/journal-jvm/revision.txt
+          test "$(git rev-parse HEAD:app/src)" = fa16e1f6e11e1bc746a84034542ba09a5fbb41ef
+          test "$(git hash-object journal/src/main/java/org/relay/journal/JournalMachine.java)" = 61f041aafdc6b748941ed9ef6623d0c801c27cf8
+          test "$(git hash-object journal/src/test/java/org/relay/journal/JournalMachineTest.java)" = 79acdbef839cd4f45194a9d4ddfb1b4c1117f9d8
+          java -version 2>&1 | tee build/journal-jvm/java-version.txt
+          javac --release 17 -d build/journal-jvm journal/src/main/java/org/relay/journal/JournalMachine.java journal/src/test/java/org/relay/journal/JournalMachineTest.java
+          java -Xmx64m -cp build/journal-jvm org.relay.journal.JournalMachineTest | tee build/journal-jvm/results.txt
+          grep -Fxq 'PASS JVM journal decision model: 435 assertions, 64 promotion/progress combinations; no I/O or scheduler evidence' build/journal-jvm/results.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: journal-jvm-evidence
+          path: build/journal-jvm/*.txt
+          if-no-files-found: error

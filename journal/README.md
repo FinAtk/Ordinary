@@ -1,0 +1,32 @@
+# Ordinary 3.4a — isolated JVM decision-model review
+
+Baseline `6c8b6a2fa2bc86ebbbfb69be9486813d4c1955e9`; protected app/src tree `fa16e1f6e11e1bc746a84034542ba09a5fbb41ef`. Owner authorised pushing the isolated model and inherited Android build only; no emulator workflows, app integration, production changes or merge authority.
+
+Local validation repeated 9 December with OpenJDK 21.0.12.1, javac --release 17, java -Xmx64m: **435 assertions passed; 64 promotion/progress combinations**. Exact source blobs match the previously reviewed draft. The separate branch-push JVM workflow repeats the test with JDK 17, records checked-out revision and source hashes, and preserves the log. No live I/O or scheduler evidence.
+
+```sh
+mkdir -p build/journal-jvm
+javac --release 17 -d build/journal-jvm journal/src/main/java/org/relay/journal/JournalMachine.java journal/src/test/java/org/relay/journal/JournalMachineTest.java
+java -Xmx64m -cp build/journal-jvm org.relay.journal.JournalMachineTest
+```
+
+## Fault matrix and decision model
+| Model boundary | Expected result |
+|---|---|
+| Proven absence vs missing journal or marker | IDLE only with independent absence proof; otherwise RECOVERY_REQUIRED |
+| Preflight invalid marker, live snapshot or staged images | Reject before mutation |
+| PREPARED with altered live image | RECOVERY_REQUIRED |
+| APPLYING or ROLLING_BACK, all 8x8 actual/recorded promotion subsets | Deterministic rollback of changed targets, using verified before images |
+| Unknown live digest or missing necessary rollback stage | RECOVERY_REQUIRED |
+| Verified rollback | Reconcile original obligations; never rewind operational state |
+| COMMITTED with missing receipt or unexpected live image | RECOVERY_REQUIRED |
+| COMMITTED or REPLANNING | Forward-only, safe obligations verified before cleanup |
+| Interrupted cleanup | Repeat cleanup; clear gate only with terminal proof |
+| Changed start or zone inconsistency | Fail closed |
+
+## Review boundaries
+- Pure state transitions, immutable transaction ID and captured start, review digest binding, independent marker input, exact before/after presence/digest, pre-commit rollback and irreversible post-commit forward recovery.
+- Synthetic digest/manifest inputs and boolean evidence are adapter assumptions, not proof of a real reviewed plan, actual alerts or durable storage. No persistent parser, schema, sync/rename or file/receipt protocol is implemented.
+- Outstanding within 3.4a: real RestoreContract plan/selection/choice binding (original planner/policy/contract parity tests), strict schema and target/capacity bounds, independent durable sequence/outcome proof model, detailed obligation identity and reconciliation fault model. Model target set and cleanup ordering require review against J1. No claim of actual crash, notification or physical recovery evidence.
+- The separate due-unreserved import known gap remains open and is not solved by the journal. Retain native alarms for important obligations.
+- This is a reviewable first increment, not 3.4a acceptance. No Android/Gradle dependency, persistence adapter, UI, release, tags, permissions or scheduler changes. The inherited Android build is not evidence of journal integration.
