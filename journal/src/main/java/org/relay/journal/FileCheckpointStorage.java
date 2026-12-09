@@ -105,6 +105,49 @@ public final class FileCheckpointStorage implements CheckpointStore.Storage, Aut
             throw new IOException("Invalid checkpoint advance");
         replace(directory.resolve("checkpoint"),bytes,CheckpointStore.CHECKPOINT_BYTES);
     }
+    // Package-private host lifecycle operations, called under this same writer lock.
+    LifecycleGate.Gate lifecycle()throws IOException{
+        try(InputStream in=read(directory.resolve("lifecycle"))){return LifecycleGate.decode(in);}
+    }
+    void replaceLifecycle(LifecycleGate.Gate expected,LifecycleGate.Gate next)throws IOException{
+        if(!lifecycle().equals(expected)||expected.revision()==Long.MAX_VALUE
+                ||next.revision()!=expected.revision()+1)throw new IOException("Stale lifecycle");
+        replace(directory.resolve("lifecycle"),LifecycleGate.encode(next),LifecycleGate.BYTES);
+    }
+    private boolean absent(Path path)throws IOException{
+        checkOpen();
+        try{Files.readAttributes(path,BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);return false;}
+        catch(NoSuchFileException ex){return true;}
+    }
+    boolean recoveryFilesAbsent()throws IOException{
+        return absent(directory.resolve("checkpoint"))&&absent(slot(0))&&absent(slot(1));
+    }
+    void initializePrepared(JournalMachine.State state)throws IOException{
+        LifecycleGate.requirePrepared(lifecycle(),state);
+        int active=(int)(state.sequence()&1L);
+        Path target=slot(active),checkpoint=directory.resolve("checkpoint");
+        if(!absent(slot(1-active)))throw new IOException("Unexpected second slot during preparation");
+        if(absent(target)){
+            if(!absent(checkpoint))throw new IOException("Checkpoint without initial slot");
+            replace(target,JournalFrame.encode(state),JournalFrame.FRAME_BYTES);
+        }
+        var proof=JournalFrame.checkpointFor(state);
+        try(InputStream in=readSlot(active)){
+            if(!state.equals(JournalFrame.decode(in,state.binding(),JournalMachine.Marker.of(state.binding()),proof)))
+                throw new IOException("Unexpected initial slot");
+        }
+        if(absent(checkpoint))replace(checkpoint,CheckpointStore.encode(proof),CheckpointStore.CHECKPOINT_BYTES);
+        if(!state.equals(CheckpointStore.read(this,state.binding(),JournalMachine.Marker.of(state.binding()))))
+            throw new IOException("Unexpected initial checkpoint");
+    }
+    void removeRecoveryFile(int index,LifecycleGate.Terminal proof)throws IOException{
+        LifecycleGate.requireCleanup(lifecycle(),proof);
+        Path path=switch(index){case 0->directory.resolve("checkpoint");case 1->slot(0);case 2->slot(1);default->throw new IOException("Invalid cleanup target");};
+        requireRegularOrAbsent(path);
+        Files.deleteIfExists(path);
+        // Sync even on retry: an earlier deletion may have returned uncertain.
+        syncDirectory();
+    }
     @Override public void close()throws IOException{
         try{if(lock.isValid())lock.release();}finally{lockChannel.close();}
     }

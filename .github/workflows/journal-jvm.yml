@@ -61,10 +61,17 @@ jobs:
       - name: Verify host filesystem checkpoint adapter
         run: |
           set -euo pipefail
-          javac --release 17 -cp build/journal-jvm -d build/journal-jvm journal/src/main/java/org/relay/journal/FileCheckpointStorage.java journal/src/test/java/org/relay/journal/FileCheckpointStorageTest.java
+          javac --release 17 -cp build/journal-jvm -d build/journal-jvm journal/src/main/java/org/relay/journal/FileCheckpointStorage.java journal/src/test/java/org/relay/journal/FileCheckpointStorageTest.java journal/src/main/java/org/relay/journal/LifecycleGate.java
           git hash-object journal/src/main/java/org/relay/journal/FileCheckpointStorage.java journal/src/test/java/org/relay/journal/FileCheckpointStorageTest.java > build/journal-jvm/file-storage-hashes.txt
           java -Xmx64m -cp build/journal-jvm org.relay.journal.FileCheckpointStorageTest | tee build/journal-jvm/file-storage-results.txt
           grep -Fxq 'PASS file checkpoint storage: 87 assertions; 12 interruption/transition combinations; host filesystem only' build/journal-jvm/file-storage-results.txt
+      - name: Verify host lifecycle preparation and cleanup
+        run: |
+          set -euo pipefail
+          javac --release 17 -cp build/journal-jvm -d build/journal-jvm journal/src/main/java/org/relay/journal/LifecycleGate.java journal/src/main/java/org/relay/journal/FileCheckpointStorage.java journal/src/main/java/org/relay/journal/FileJournalLifecycle.java journal/src/test/java/org/relay/journal/FileJournalLifecycleTest.java
+          git hash-object journal/src/main/java/org/relay/journal/LifecycleGate.java journal/src/main/java/org/relay/journal/FileJournalLifecycle.java journal/src/test/java/org/relay/journal/FileJournalLifecycleTest.java > build/journal-jvm/lifecycle-hashes.txt
+          java -Xmx64m -cp build/journal-jvm org.relay.journal.FileJournalLifecycleTest | tee build/journal-jvm/lifecycle-results.txt
+          grep -Eq '^PASS host lifecycle: [0-9]+ assertions; 8 terminal cleanup combinations; fixture provisioning and interruption only$' build/journal-jvm/lifecycle-results.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
