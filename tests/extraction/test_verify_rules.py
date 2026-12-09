@@ -48,6 +48,19 @@ class RulesTests(unittest.TestCase):
         for name,value in cases.items():
             with self.subTest(name=name), self.assertRaises(ValueError):
                 validate_rules(value,MODERN)
+    def test_domain_root_paths(self):
+        # Reject the exact pre-correction slash spelling and narrower paths.
+        for domain in ('database','sharedpref','device_database','device_sharedpref'):
+            for bad in ('./','specific-file','../',''):
+                before = f'domain="{domain}" path="."'
+                after = f'domain="{domain}" path="{bad}"'
+                for label, legacy, modern in (
+                    ('legacy', LEGACY.replace(before,after,1), MODERN),
+                    ('cloud', LEGACY, MODERN.replace(before,after,1)),
+                    ('transfer', LEGACY, MODERN[::-1].replace(before[::-1],after[::-1],1)[::-1]),
+                ):
+                    with self.subTest(domain=domain, path=bad, section=label), self.assertRaises(ValueError):
+                        validate_rules(legacy,modern)
     def test_modern_failures(self):
         cases = {
             'missing transfer': re.sub(r'<device-transfer>.*?</device-transfer>','',MODERN,flags=re.S),

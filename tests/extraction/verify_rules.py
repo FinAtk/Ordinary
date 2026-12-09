@@ -9,6 +9,7 @@ import zipfile
 
 NS = '{http://schemas.android.com/apk/res/android}'
 DOMAINS = {'root','file','database','sharedpref','external','device_root','device_file','device_database','device_sharedpref'}
+ROOT_DOT_DOMAINS = {'database','sharedpref','device_database','device_sharedpref'}
 REFS = {NS+'fullBackupContent':'@xml/ordinary_backup_rules', NS+'dataExtractionRules':'@xml/ordinary_data_extraction_rules'}
 BASE = '8390b495d9c837c560ee222a190c838e1344a1b3'
 MANIFEST = 'app/src/main/AndroidManifest.xml'
@@ -29,9 +30,11 @@ def validate_section(section):
     seen = set()
     for row in rows:
         require(row.tag == 'exclude' and not list(row) and not (row.text or '').strip() and not (row.tail or '').strip(), 'unexpected rule content')
-        require(set(row.attrib) == {'domain','path'} and row.get('path') == './', 'wrong exclusion attributes or path')
+        require(set(row.attrib) == {'domain','path'}, 'wrong exclusion attributes')
         domain = row.get('domain')
         require(domain in DOMAINS and domain not in seen, 'unknown or repeated domain')
+        required_path = '.' if domain in ROOT_DOT_DOMAINS else './'
+        require(row.get('path') == required_path, 'wrong exclusion path for '+domain)
         seen.add(domain)
     require(seen == DOMAINS, 'missing domain')
 
