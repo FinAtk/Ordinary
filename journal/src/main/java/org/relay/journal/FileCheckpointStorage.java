@@ -119,8 +119,38 @@ public final class FileCheckpointStorage implements CheckpointStore.Storage, Aut
         try{Files.readAttributes(path,BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);return false;}
         catch(NoSuchFileException ex){return true;}
     }
-    boolean recoveryFilesAbsent()throws IOException{
+    boolean checkpointFilesAbsent()throws IOException{
         return absent(directory.resolve("checkpoint"))&&absent(slot(0))&&absent(slot(1));
+    }
+    boolean recoveryFilesAbsent()throws IOException{
+        return checkpointFilesAbsent()&&absent(directory.resolve("binding"));
+    }
+    JournalMachine.Binding readBinding(LifecycleGate.Gate expected)throws IOException{
+        if(!lifecycle().equals(expected))throw new IOException("Stale lifecycle");
+        try(InputStream in=read(directory.resolve("binding"))){return BindingFrame.decode(in,expected);}
+    }
+    void persistPreparingBinding(JournalMachine.Binding b)throws IOException{
+        var g=lifecycle();
+        if(g.phase()!=LifecycleGate.Phase.PREPARING||!g.owns(b))
+            throw new IOException("Preparation owner mismatch");
+        Path path=directory.resolve("binding");
+        if(absent(path)){
+            if(!checkpointFilesAbsent())throw new IOException("Missing binding with checkpoint artifacts");
+            byte[] bytes=BindingFrame.encode(b);
+            replace(path,bytes,bytes.length);
+        }
+        if(!readBinding(g).equals(b))throw new IOException("Stored binding mismatch");
+        syncDirectory();
+    }
+    void removeBindingLast(LifecycleGate.Terminal proof)throws IOException{
+        var g=lifecycle();LifecycleGate.requireCleanup(g,proof);
+        if(!checkpointFilesAbsent())throw new IOException("Checkpoint artifacts remain");
+        Path path=directory.resolve("binding");
+        if(!absent(path)){
+            if(!readBinding(g).equals(proof.state().binding()))throw new IOException("Cleanup binding mismatch");
+            Files.delete(path);
+        }
+        syncDirectory();
     }
     void initializePrepared(JournalMachine.State state)throws IOException{
         LifecycleGate.requirePrepared(lifecycle(),state);

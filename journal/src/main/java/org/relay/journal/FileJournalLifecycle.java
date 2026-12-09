@@ -17,16 +17,29 @@ public final class FileJournalLifecycle {
     }
     public void begin(Binding b)throws IOException{
         var g=read();storage.replaceLifecycle(g,LifecycleGate.begin(g,b,storage.recoveryFilesAbsent()));
+        storage.persistPreparingBinding(b);
     }
-    public void initialize(State state)throws IOException{storage.initializePrepared(state);}
+    public void initialize(State state)throws IOException{
+        LifecycleGate.requirePrepared(read(),state);
+        storage.persistPreparingBinding(state.binding());
+        storage.initializePrepared(state);
+    }
     public void activate(State state)throws IOException{
         var g=read();LifecycleGate.requirePrepared(g,state);
-        var observed=CheckpointStore.read(storage,state.binding(),Marker.of(state.binding()));
+        if(!storage.readBinding(g).equals(state.binding()))throw new IOException("Binding not persisted");
+        var observed=CheckpointStore.read(storage,state.binding(),new Marker(g.transaction(),g.bindingDigest()));
         storage.replaceLifecycle(g,LifecycleGate.activate(g,state,observed));
     }
     private void requireActive(Binding b)throws IOException{
         var g=read();
-        if(g.phase()!=LifecycleGate.Phase.ACTIVE||!g.owns(b))throw new IOException("Active owner required");
+        if(g.phase()!=LifecycleGate.Phase.ACTIVE||!g.owns(b)||!storage.readBinding(g).equals(b))
+            throw new IOException("Active owner required");
+    }
+    public State reopenActive()throws IOException{
+        var g=read();
+        if(g.phase()!=LifecycleGate.Phase.ACTIVE)throw new IOException("Active owner required");
+        var b=storage.readBinding(g);
+        return CheckpointStore.read(storage,b,new Marker(g.transaction(),g.bindingDigest()));
     }
     public State activeState(Binding b,Marker marker)throws IOException{
         requireActive(b);return CheckpointStore.read(storage,b,marker);
@@ -40,6 +53,9 @@ public final class FileJournalLifecycle {
     }
     public void remove(int index,LifecycleGate.Terminal proof)throws IOException{storage.removeRecoveryFile(index,proof);}
     public void finish(LifecycleGate.Terminal proof)throws IOException{
-        var g=read();storage.replaceLifecycle(g,LifecycleGate.finish(g,proof,storage.recoveryFilesAbsent()));
+        var g=read();
+        LifecycleGate.requireCleanup(g,proof);
+        storage.removeBindingLast(proof);
+        storage.replaceLifecycle(g,LifecycleGate.finish(g,proof,storage.recoveryFilesAbsent()));
     }
 }

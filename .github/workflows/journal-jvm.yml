@@ -61,7 +61,7 @@ jobs:
       - name: Verify host filesystem checkpoint adapter
         run: |
           set -euo pipefail
-          javac --release 17 -cp build/journal-jvm -d build/journal-jvm journal/src/main/java/org/relay/journal/FileCheckpointStorage.java journal/src/test/java/org/relay/journal/FileCheckpointStorageTest.java journal/src/main/java/org/relay/journal/LifecycleGate.java
+          javac --release 17 -cp build/journal-jvm -d build/journal-jvm journal/src/main/java/org/relay/journal/FileCheckpointStorage.java journal/src/test/java/org/relay/journal/FileCheckpointStorageTest.java journal/src/main/java/org/relay/journal/LifecycleGate.java journal/src/main/java/org/relay/journal/BindingFrame.java
           git hash-object journal/src/main/java/org/relay/journal/FileCheckpointStorage.java journal/src/test/java/org/relay/journal/FileCheckpointStorageTest.java > build/journal-jvm/file-storage-hashes.txt
           java -Xmx64m -cp build/journal-jvm org.relay.journal.FileCheckpointStorageTest | tee build/journal-jvm/file-storage-results.txt
           grep -Fxq 'PASS file checkpoint storage: 87 assertions; 12 interruption/transition combinations; host filesystem only' build/journal-jvm/file-storage-results.txt
@@ -86,6 +86,13 @@ jobs:
           git hash-object journal/src/main/java/org/relay/journal/BindingFrame.java journal/src/test/java/org/relay/journal/BindingFrameTest.java > build/journal-jvm/binding-frame-hashes.txt
           java -Xmx64m -cp build/journal-jvm org.relay.journal.BindingFrameTest | tee build/journal-jvm/binding-frame-results.txt
           grep -Eq '^PASS immutable binding frame: [0-9]+ assertions; [0-9]+ bytes; host reconstruction fixture only$' build/journal-jvm/binding-frame-results.txt
+      - name: Verify stored lifecycle reconstruction
+        run: |
+          set -euo pipefail
+          javac --release 17 -cp build/journal-jvm -d build/journal-jvm journal/src/test/java/org/relay/journal/StoredLifecycleTest.java
+          git hash-object journal/src/test/java/org/relay/journal/StoredLifecycleTest.java > build/journal-jvm/stored-lifecycle-hashes.txt
+          java -Xmx64m -cp build/journal-jvm org.relay.journal.StoredLifecycleTest | tee build/journal-jvm/stored-lifecycle-results.txt
+          grep -Fxq 'PASS stored lifecycle: 40 assertions; host restart fixtures only' build/journal-jvm/stored-lifecycle-results.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
