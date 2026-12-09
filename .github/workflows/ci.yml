@@ -42,6 +42,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Resolve debug dependencies (bounded infrastructure retry)
+        run: bash tests/android/resolve-debug-dependencies.sh
+      - name: Preserve dependency-resolution attempt logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ordinary-build-dependency-resolution
+          path: build/reminder-observation/dependency-resolution/
+          if-no-files-found: warn
       - run: gradle --no-daemon :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
