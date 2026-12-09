@@ -8,7 +8,9 @@ import org.relay.backup.*;
 import org.relay.journal.*;
 import static org.relay.journal.JournalMachine.*;
 import static org.relay.home.OwnedReminderPlanTest.*;
-import static org.relay.home.OwnedAlertReservation.*;
+import org.relay.home.OwnedAlertReservation.Alarm;
+import org.relay.home.OwnedAlertReservation.AtomicAlarm;
+import org.relay.home.OwnedAlertReservation.Batch;
 import static org.relay.home.OwnedAlertAcknowledgement.*;
 
 public final class OwnedAlertAcknowledgementTest {
