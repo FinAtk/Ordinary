@@ -9,7 +9,7 @@ set +e
 adb shell am instrument -w -r -e scenario restore-outbox org.relay.test/.DueAlertProbe | tee build/alert-fix/restore-outbox.txt
 probe_status=${PIPESTATUS[0]}
 set -e
-for marker in 'PASS CASE restore positive control: real recovery without import' 'PASS CASE restore no-op preserves unsubmitted batch' 'PASS CASE restore additive past record preserves only existing batch' 'PASS CASE restore active batch is not posted twice' 'PASS all restore outbox cases'; do
+for marker in 'PASS CASE restore positive control: real recovery without import' 'PASS CASE restore no-op preserves unsubmitted batch' 'PASS CASE restore additive past record preserves only existing batch' 'PASS CASE restore active batch is not posted twice' 'PASS CASE additive import preserves existing due unreserved obligation' 'PASS all restore outbox cases'; do
   grep -Fxq "$marker" build/alert-fix/restore-outbox.txt || probe_status=1
 done
 if grep -Eq 'FAIL restore outbox cases|HARNESS/INFRASTRUCTURE' build/alert-fix/restore-outbox.txt; then probe_status=1; fi
