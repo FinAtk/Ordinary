@@ -123,7 +123,7 @@ public final class FileCheckpointStorage implements CheckpointStore.Storage, Aut
         return absent(directory.resolve("checkpoint"))&&absent(slot(0))&&absent(slot(1));
     }
     boolean recoveryFilesAbsent()throws IOException{
-        return checkpointFilesAbsent()&&absent(directory.resolve("binding"));
+        return checkpointFilesAbsent()&&absent(directory.resolve("binding"))&&absent(directory.resolve("ownership"));
     }
     JournalMachine.Binding readBinding(LifecycleGate.Gate expected)throws IOException{
         if(!lifecycle().equals(expected))throw new IOException("Stale lifecycle");
@@ -142,9 +142,40 @@ public final class FileCheckpointStorage implements CheckpointStore.Storage, Aut
         if(!readBinding(g).equals(b))throw new IOException("Stored binding mismatch");
         syncDirectory();
     }
-    void removeBindingLast(LifecycleGate.Terminal proof)throws IOException{
+    RestoreOwnership.Projection readOwnership(LifecycleGate.Gate g,JournalMachine.Binding b)throws IOException{
+        if(!lifecycle().equals(g)||!g.owns(b)||!readBinding(g).equals(b))
+            throw new IOException("Ownership binding mismatch");
+        try(InputStream in=read(directory.resolve("ownership"))){
+            return RestoreOwnership.decode(in,b,new JournalMachine.Marker(g.transaction(),g.bindingDigest()));
+        }
+    }
+    void persistPreparingOwnership(JournalMachine.Binding b,RestoreOwnership.Projection projection)throws IOException{
+        var g=lifecycle();
+        if(g.phase()!=LifecycleGate.Phase.PREPARING||!g.owns(b)||!readBinding(g).equals(b)
+                ||!projection.matches(b,new JournalMachine.Marker(g.transaction(),g.bindingDigest())))
+            throw new IOException("Preparation ownership mismatch");
+        Path path=directory.resolve("ownership");
+        if(absent(path)){
+            if(!checkpointFilesAbsent())throw new IOException("Ownership missing alongside checkpoint");
+            byte[] bytes=projection.encode();replace(path,bytes,bytes.length);
+        }
+        readOwnership(g,b);
+        syncDirectory();
+    }
+    void removeOwnershipAfterCheckpoints(LifecycleGate.Terminal proof)throws IOException{
         var g=lifecycle();LifecycleGate.requireCleanup(g,proof);
         if(!checkpointFilesAbsent())throw new IOException("Checkpoint artifacts remain");
+        Path path=directory.resolve("ownership");
+        if(!absent(path)){
+            readOwnership(g,proof.state().binding());
+            Files.delete(path);
+        }
+        syncDirectory();
+    }
+    void removeBindingLast(LifecycleGate.Terminal proof)throws IOException{
+        var g=lifecycle();LifecycleGate.requireCleanup(g,proof);
+        if(!checkpointFilesAbsent()||!absent(directory.resolve("ownership")))
+            throw new IOException("Checkpoint or ownership artifacts remain");
         Path path=directory.resolve("binding");
         if(!absent(path)){
             if(!readBinding(g).equals(proof.state().binding()))throw new IOException("Cleanup binding mismatch");
