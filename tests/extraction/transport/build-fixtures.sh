@@ -14,16 +14,20 @@ key="${RUNNER_TEMP:?}/ordinary-extraction-fixture.jks"
 test ! -e "$key"
 trap 'rm -f "$key"' EXIT
 keytool -genkeypair -alias fixture -keyalg RSA -keysize 2048 -validity 2 -storetype JKS -keystore "$key" -storepass fixture-only -keypass fixture-only -dname "CN=Disposable Ordinary extraction fixture"
-for kind in control excluded; do
+for kind in control excluded rootonly fileonly; do
   pkg="org.ordinary.extraction.$kind"
   dir="$out/$kind"
   mkdir -p "$dir/res/xml"
   refs=""
   resources=()
-  if [[ "$kind" = excluded ]]; then
+  if [[ "$kind" != control ]]; then
     for rule in ordinary_backup_rules.xml ordinary_data_extraction_rules.xml; do
-      cp "app/src/main/res/xml/$rule" "$dir/res/xml/$rule"
-      cmp "app/src/main/res/xml/$rule" "$dir/res/xml/$rule"
+      if [[ "$kind" = excluded ]]; then
+        cp "app/src/main/res/xml/$rule" "$dir/res/xml/$rule"
+        cmp "app/src/main/res/xml/$rule" "$dir/res/xml/$rule"
+      else
+        python3 tests/extraction/transport/differential_rules.py "$kind" "app/src/main/res/xml/$rule" "$dir/res/xml/$rule"
+      fi
       sha256sum "$dir/res/xml/$rule" >> "$out/rule-hashes.txt"
     done
     "$tools/aapt2" compile --dir "$dir/res" -o "$dir/res.zip"
@@ -45,4 +49,4 @@ EOF
   "$tools/apksigner" verify --min-sdk-version 29 --print-certs "$out/$kind.apk" >> "$out/certificates.txt"
   "$tools/aapt2" dump xmltree "$out/$kind.apk" --file AndroidManifest.xml > "$out/$kind-manifest.txt"
 done
-sha256sum "$out/control.apk" "$out/excluded.apk" > "$out/apk-hashes.txt"
+sha256sum "$out/control.apk" "$out/excluded.apk" "$out/rootonly.apk" "$out/fileonly.apk" > "$out/apk-hashes.txt"

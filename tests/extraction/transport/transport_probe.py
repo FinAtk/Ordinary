@@ -1,4 +1,4 @@
-"""CI emulator ONLY. Two fixed synthetic packages; no real application or user data."""
+"""CI emulator ONLY. Four fixed synthetic packages; no real application or user data."""
 import json
 import os
 from pathlib import Path
@@ -8,7 +8,7 @@ import time
 import uuid
 
 OUT = Path("build/extraction-transport")
-PKGS = {k: "org.ordinary.extraction."+k for k in ("control","excluded")}
+PKGS = {k: "org.ordinary.extraction."+k for k in ("control","excluded","rootonly","fileonly")}
 DOMAINS = {"root","file","database","sharedpref","external",
            "device_root","device_file","device_database","device_sharedpref"}
 LOCAL = "com.android.localtransport/.LocalTransport"
@@ -19,8 +19,17 @@ def require(ok, message):
 
 def check_values(values, expected):
     require(isinstance(values,dict) and set(values)==DOMAINS, "missing or unknown storage domain")
-    require(all(value==expected for value in values.values()),
-            "unexpected sentinel states, expected "+expected+": "+json.dumps(values,sort_keys=True))
+    target = dict.fromkeys(DOMAINS,expected) if isinstance(expected,str) else expected
+    require(isinstance(target,dict) and set(target)==DOMAINS and
+            all(value in ("match","absent") for value in target.values()), "invalid expectation")
+    require(values==target,"unexpected sentinel states, expected "+json.dumps(target,sort_keys=True)+": "+json.dumps(values,sort_keys=True))
+
+def restore_expectation(kind):
+    require(kind in PKGS,"unknown fixture")
+    if kind=="control":
+        return dict.fromkeys(DOMAINS,"match")
+    permitted={"rootonly":"root","fileonly":"file"}.get(kind)
+    return {d:"match" if d==permitted else "absent" for d in DOMAINS}
 
 def restore_token(text):
     tokens = re.findall(r"(?m)^\s*([0-9a-fA-F]+)\s*:\s*.+$",text)
@@ -28,8 +37,10 @@ def restore_token(text):
     return tokens[0]
 
 def backup_success(text,pkg):
-    require(f"Package {pkg} with result: Success" in text and
-            "Backup finished with result: Success" in text,
+    lines = text.splitlines()
+    require(lines.count(f"Package {pkg} with result: Success")==1 and
+            lines.count("Backup finished with result: Success")==1 and
+            len([line for line in lines if line.startswith(f"Package {pkg} with result: ")])==1,
             "backup refused/failed or not demonstrably successful: "+pkg)
 
 def selected(text):
@@ -72,14 +83,16 @@ def main():
     shell("settings","put","secure","backup_local_transport_parameters","is_encrypted=true")
     shell("bmgr","enable","true")
     shell("bmgr","autorestore","false")
-    require("enabled" in shell("bmgr","enabled").lower(),"backup not enabled")
+    require(re.search(r"(?im)^backup manager currently enabled\s*$",shell("bmgr","enabled")) is not None,"backup not demonstrably enabled")
     nonces={k:uuid.uuid4().hex for k in PKGS}
     def inspect(kind,operation,expected):
         pkg=PKGS[kind]
         request=uuid.uuid4().hex
-        launch=shell("am","start","-W","-n",pkg+"/org.ordinary.extraction.fixture.Probe",
+        # The fixture immediately finishes; waiting for a displayed activity
+        # is unrelated to proof of a fresh completed synthetic request.
+        launch=shell("am","start","-n",pkg+"/org.ordinary.extraction.fixture.Probe",
                      "--es","request",request,"--es","nonce",nonces[kind],"--es","operation",operation)
-        require("Status: ok" in launch,"fixture launch failed")
+        require("Starting: Intent" in launch and not re.search(r"(?im)^(error|exception):",launch),"fixture launch failed")
         deadline=time.monotonic()+30
         while time.monotonic()<deadline:
             raw,rc=adb("shell","run-as",pkg,"cat","no_backup/probe-result.json",allow_failure=True)
@@ -88,7 +101,7 @@ def main():
                 if data.get("request")==request:
                     require("error" not in data,"fixture error: "+str(data.get("error")))
                     check_values(data.get("values"),expected)
-                    print(f"PASS {kind} {operation}: all nine domains {expected}",flush=True)
+                    print(f"PASS {kind} {operation}: {json.dumps(data['values'],sort_keys=True)}",flush=True)
                     return
             time.sleep(0.5)
         raise RuntimeError("fresh fixture result not observed")
@@ -98,26 +111,45 @@ def main():
             inspect(kind,"inspect","absent")
             inspect(kind,"seed","match")
             inspect(kind,"inspect","match")
-        # Package-manager metadata must be backed up before full backup.
-        meta=shell("bmgr","backupnow","@pm@",timeout=180)
-        backup_success(meta,"@pm@")
-        for kind,pkg in PKGS.items():
+        # Metadata and each positive payload must be demonstrably successful.
+        backup_success(shell("bmgr","backupnow","@pm@",timeout=180),"@pm@")
+        outcomes={}
+        for kind in ("control","rootonly","fileonly","excluded"):
+            pkg=PKGS[kind]
             require(selected(shell("bmgr","list","transports"))==[LOCAL],"transport changed")
-            backup_success(shell("bmgr","backupnow",pkg,timeout=180),pkg)
+            result=shell("bmgr","backupnow",pkg,timeout=180)
+            if kind=="excluded" and (
+                    f"Package {pkg} with result: Transport rejected package because it wasn't able to process it at the time" in result.splitlines()
+                    and "Backup finished with result: Success" in result.splitlines()):
+                # Exact all-exclude test is still inconclusive, NOT a success.
+                outcomes[kind]="NOT_PROVEN_TRANSPORT_REJECTED"
+                print("NOT PROVEN exact all-exclusion backup: transport rejected package",flush=True)
+                continue
+            backup_success(result,pkg)
+            outcomes[kind]="BACKUP_SUCCESS"
         token=restore_token(shell("bmgr","list","sets"))
-        for kind,pkg in PKGS.items():
-            # Destructive only to the two newly installed synthetic fixture packages.
+        for kind in ("control","rootonly","fileonly","excluded"):
+            pkg=PKGS[kind]
+            if outcomes[kind]!="BACKUP_SUCCESS":
+                continue
+            # Destructive only to the four fresh synthetic fixture packages.
             require(shell("pm","clear","--user","0",pkg)=="Success","fixture clear failed")
             inspect(kind,"inspect","absent")
             require(selected(shell("bmgr","list","transports"))==[LOCAL],"transport changed")
             restored=shell("bmgr","restore",token,pkg,timeout=180)
             require(re.search(r"(?im)restoreFinished:\s*0\b",restored) is not None,
                     "restore refused or not demonstrably successful: "+pkg)
-            inspect(kind,"inspect","match" if kind=="control" else "absent")
-        print("PASS LOCAL TRANSPORT: positive control restored all nine domains; eligible exclusion fixture restored none",flush=True)
+            inspect(kind,"inspect",restore_expectation(kind))
+            outcomes[kind]="RESTORE_VERIFIED"
+        require(all(outcomes[k]=="RESTORE_VERIFIED" for k in ("control","rootonly","fileonly")),
+                "positive control and complementary fixtures must all restore")
+        print("PASS DIFFERENTIAL LOCAL TRANSPORT: control all nine, rootonly root, fileonly file; all nine exclusion domains covered across separate fixtures",flush=True)
+        exact=outcomes["excluded"]=="RESTORE_VERIFIED"
         (OUT/"result.json").write_text(json.dumps({"api":api,"transport":LOCAL,
-            "status":"PASS_LOCAL_TRANSPORT_FIXTURES_ONLY","domains":sorted(DOMAINS),
-            "limits":"Not actual Ordinary upgrade, platform D2D, OEM/cloud guarantee or physical-device evidence."},indent=2)+"\n")
+            "status":"PASS_LOCAL_TRANSPORT_FIXTURES_ONLY" if exact else "PARTIAL_DIFFERENTIAL_ONLY",
+            "outcomes":outcomes,"domains":sorted(DOMAINS),
+            "limits":"Differential variants are not simultaneous exact-rule proof; not actual Ordinary upgrade, platform D2D, OEM/cloud guarantee or physical-device evidence."},indent=2)+"\n")
+        require(exact,"exact all-exclusion fixture remains unproven; differential evidence retained")
     finally:
         adb("logcat","-d","-v","threadtime",timeout=60,allow_failure=True)
         shell("dumpsys","backup",allow_failure=True)

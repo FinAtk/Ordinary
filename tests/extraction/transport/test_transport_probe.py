@@ -1,5 +1,6 @@
 import unittest
-from transport_probe import check_values, restore_token, backup_success, selected, DOMAINS, LOCAL
+from transport_probe import check_values, restore_token, backup_success, selected, DOMAINS, LOCAL, restore_expectation
+from differential_rules import variant, validate
 
 class TransportEvidenceTests(unittest.TestCase):
     def test_exact_domain_match(self):
@@ -27,5 +28,31 @@ class TransportEvidenceTests(unittest.TestCase):
     def test_selected_transport(self):
         self.assertEqual(selected("  other\n  * "+LOCAL),[LOCAL])
         self.assertNotEqual(selected("  "+LOCAL+"\n  * other"),[LOCAL])
+    def test_complementary_expectations(self):
+        a,b=restore_expectation("rootonly"),restore_expectation("fileonly")
+        self.assertEqual({d for d in DOMAINS if a[d]=="match"},{"root"})
+        self.assertEqual({d for d in DOMAINS if b[d]=="match"},{"file"})
+        self.assertTrue(all(a[d]=="absent" or b[d]=="absent" for d in DOMAINS))
+        check_values(a,a)
+        with self.assertRaises(RuntimeError):
+            check_values(dict.fromkeys(DOMAINS,"absent"),a)
+    def test_actual_source_variants(self):
+        from pathlib import Path
+        for name,modern in (("ordinary_backup_rules.xml",False),("ordinary_data_extraction_rules.xml",True)):
+            original=(Path("app/src/main/res/xml")/name).read_text()
+            for kind,domain in (("rootonly","root"),("fileonly","file")):
+                with self.subTest(rule=name,kind=kind):
+                    changed=variant(original,modern,kind)
+                    validate(changed,modern,domain)
+                    self.assertEqual(len(original.splitlines())-len(changed.splitlines()),2 if modern else 1)
+                    with self.assertRaises(ValueError):
+                        variant(changed,modern,kind)
+    def test_backup_success_not_substring(self):
+        pkg="org.ordinary.extraction.control"
+        with self.assertRaises(RuntimeError):
+            backup_success(f"Package {pkg} with result: Success but refused\nBackup finished with result: Success",pkg)
+        with self.assertRaises(RuntimeError):
+            backup_success(f"Package {pkg} with result: Success\nPackage {pkg} with result: Failed\nBackup finished with result: Success",pkg)
+
 if __name__=="__main__":
     unittest.main()
