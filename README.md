@@ -10,7 +10,7 @@ Ordinary is an experimental open-source Android interaction environment for comm
 
 ## Current status
 
-Ordinary is pre-alpha, not a production-ready phone or replacement Android OS. See [STATUS.md](STATUS.md) for the accepted revision, source capabilities, test results, active work, known gaps and maintainer decisions. Historical README and milestone evidence does not supersede that register. Android 10/API 29 is the minimum target; API 26 is experimental, not supported. No physical-device or daily-driver acceptance claim. Keep a working native launcher and primary communications device available during controlled tests.
+Ordinary is pre-alpha, not a production-ready phone or replacement Android OS. See [STATUS.md](STATUS.md) for the accepted revision, source capabilities, test results, active work, known gaps and maintainer decisions. Historical README and milestone evidence does not supersede that register. Android 10/API 29 is the minimum compatibility target; API 26 is experimental, not supported. Compatibility alone does not establish a device's security or carrier/emergency readiness: use supported stock hardware with an appropriate security-patch posture for any real trial. No physical-device or daily-driver acceptance claim. Keep a working native launcher and primary communications device available during controlled tests.
 
 ## Design principles
 
@@ -20,6 +20,7 @@ Ordinary is pre-alpha, not a production-ready phone or replacement Android OS. S
 - Preserve certified stock Android; no root or unlocked bootloader required.
 - Use established service providers rather than unnecessarily duplicating infrastructure.
 - Optional interoperability with self-hosted systems; failure of an optional service must not compromise core functionality.
+- Dependable task completion and native recovery before extra features; explicit failures and accessible controls before visual minimalism. No compulsory attention monitoring or engagement metrics.
 
 ## Build and test
 
