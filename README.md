@@ -22,6 +22,8 @@ Ordinary is pre-alpha, not a production-ready phone or replacement Android OS. S
 - Optional interoperability with self-hosted systems; failure of an optional service must not compromise core functionality.
 - Dependable task completion and native recovery before extra features; explicit failures and accessible controls before visual minimalism. No compulsory attention monitoring or engagement metrics.
 
+New timed items (reminders and calendar events) cannot be imported yet; existing items are unchanged and non-timed backups can still be imported.
+
 ## Build and test
 
 Prerequisites: JDK 17, Android SDK Platform 35, Gradle 8.9 (AGP 8.7.3). Minimum Android 10 (API 29).

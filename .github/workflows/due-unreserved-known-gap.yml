@@ -1,8 +1,12 @@
-name: Due-unreserved import known gap (informational)
+name: Due-unreserved import regression
 on:
   push:
     branches: ['restore-outbox-fix', 'reminder-due-unreserved-fix']
     paths: ['tests/known-gaps/**', 'tests/alert-fix/**', 'app/src/**', '.github/workflows/due-unreserved-known-gap.yml']
+  pull_request:
+    branches: ['development/0.8.7']
+    paths: ['app/src/**', 'tests/known-gaps/**', 'tests/alert-fix/**', '.github/workflows/due-unreserved-known-gap.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -69,7 +73,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Execute informational real app known-gap test
+      - name: Execute required LOSS and REPLAY regressions
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -87,3 +91,12 @@ jobs:
             build/alert-fix/receiver/
             build/reminder-observation/dependency-resolution/
           if-no-files-found: warn
+  due-unreserved-summary:
+    name: Due-unreserved required regression summary
+    needs: [informational-due-unreserved]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          MATRIX_RESULT: ${{ needs.informational-due-unreserved.result }}
+        run: test "$MATRIX_RESULT" = success

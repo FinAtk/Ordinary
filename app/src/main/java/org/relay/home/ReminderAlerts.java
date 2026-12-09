@@ -221,14 +221,32 @@ final class ReminderAlerts {
         if(token!=p.getLong(TOKEN,-1))return;
         reconcile(c,false);
     }
-    /** Replan future imports without discarding previously reserved local alerts.
-     * Retain the original outbox, batch identity, creation time and ledger;
-     * normal recovery submits or acknowledges the batch under existing policy. */
-    static void afterRestore(Context c){
+    enum ImportReadiness { READY, DEFERRED, PENDING }
+    /** Import confirmation and receiver both run on the app main thread.
+     * Never reset a generation for a non-timed import. If an eligible old
+     * obligation is already due, use ordinary recovery and defer mutation.
+     * A due occurrence crossing a non-timed write still belongs to the same
+     * pending generation, which the normal receiver/reconcile will handle. */
+    static ImportReadiness beforeImport(Context c){
+        SharedPreferences p=state(c);
         try{
-            cancel(c,false);
-            reconcile(c,true);
-        }catch(Exception ex){state(c).edit().putBoolean("error",true).apply();}
+            OrganiserStore.Snapshot snapshot=records(c);
+            long now=System.currentTimeMillis(),pending=p.getLong(PENDING,ReminderPlan.NONE);
+            boolean enabled=settings(c).getBoolean(ENABLED,false);
+            boolean reserved=p.contains(OUTBOX)||p.contains(BATCH)||p.contains(CREATED);
+            boolean due=enabled&&pending!=ReminderPlan.NONE&&pending<=now
+                &&!ReminderPlan.dueOccurrences(snapshot.entries,ZoneId.systemDefault(),pending,now,eventAlerts(c),marks(p)).isEmpty();
+            if(!reserved&&!due)return ImportReadiness.READY;
+            // Do not use a permission-blocked reconciliation to clear a
+            // reservation just to make the import possible.
+            channel(c);
+            if(!enabled||!allowed(c)||!snapshot.verified)return ImportReadiness.PENDING;
+            if(reserved&&!p.contains(OUTBOX))return ImportReadiness.PENDING;
+            reconcile(c,false);
+            if(p.getBoolean("error",false)||p.contains(OUTBOX)||p.contains(BATCH)||p.contains(CREATED))
+                return ImportReadiness.PENDING;
+            return ImportReadiness.DEFERRED;
+        }catch(Exception ex){return ImportReadiness.PENDING;}
     }
     private ReminderAlerts(){}
 }

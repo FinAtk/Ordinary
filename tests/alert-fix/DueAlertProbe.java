@@ -146,6 +146,26 @@ public class DueAlertProbe extends Instrumentation {
         }
         throw new AssertionError("NOT REACHED: actual restore confirmation");
     }
+    void dismissImportMessage(String expected) {
+        long until=SystemClock.elapsedRealtime()+10000;
+        while(SystemClock.elapsedRealtime()<until){
+            android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+            if(root!=null&&!root.findAccessibilityNodeInfosByText(expected).isEmpty()){
+                for(android.view.accessibility.AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText("OK"))
+                    if(node.isVisibleToUser()&&node.isClickable()&&"OK".equalsIgnoreCase(String.valueOf(node.getText()))){
+                        check(node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK),"dismiss import message");waitForIdleSync();return;
+                    }
+            }
+            SystemClock.sleep(100);
+        }
+        throw new AssertionError("Expected explicit import message: "+expected);
+    }
+    void confirmImport(File file)throws Exception{
+        checkedMain(()->call(activity.getClass(),"onActivityResult",new Class[]{int.class,int.class,Intent.class},
+                activity,27,Activity.RESULT_OK,new Intent().setData(Uri.fromFile(file))));
+        check(restoreButton().performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK),"NOT REACHED: Restore button click");
+        waitForIdleSync();
+    }
     void restoreCase(boolean additive, boolean alreadyPosted) throws Exception {
         final Fixture[] f={null}; final String[] original={null},reserved={null},mark={null},posted={null},newId={null};
         checkedMain(()->{
@@ -170,8 +190,8 @@ public class DueAlertProbe extends Instrumentation {
         if(additive) {
             newId[0]=UUID.randomUUID().toString();
             org.json.JSONObject row=new org.json.JSONObject();
-            row.put("id",newId[0]);row.put("kind","REMINDER");row.put("title","Synthetic imported past reminder");
-            row.put("body","");row.put("when",local(f[0].at));row.put("carrier","");row.put("done",false);
+            row.put("id",newId[0]);row.put("kind","NOTE");row.put("title","Synthetic imported note");
+            row.put("body","");row.put("when","");row.put("carrier","");row.put("done",false);
             backup.getJSONArray("entries").put(row);
         }
         File file=File.createTempFile("restore-outbox-", ".json",c.getCacheDir());
@@ -192,7 +212,13 @@ public class DueAlertProbe extends Instrumentation {
             }
             final String[] after={null};
             checkedMain(()->after[0]=exportCurrent());
-            check(additive?after[0].contains(newId[0]):original[0].equals(after[0]),"NOT REACHED: expected merge outcome");
+            check(original[0].equals(after[0]),"Reserved alert must defer without adding data");
+            dismissImportMessage("A reminder was due. Your import has not started.");
+            if(additive){
+                confirmImport(file);
+                checkedMain(()->after[0]=exportCurrent());
+                check(after[0].contains(newId[0]),"Non-timed retry must import");
+            }
             check(p.getLong("pending",-1)==f[0].later&&!p.getBoolean("error",false),"future sentinel/scheduler");
             check(mark[0].equals(p.getString("ledger.v1",""))&&!p.contains("outbox.v1")
                 &&!p.contains("outbox.batch")&&!p.contains("outbox.created"),"ledger/outbox semantics changed");
@@ -221,7 +247,7 @@ public class DueAlertProbe extends Instrumentation {
             delivered(f[0]);
         });
         restoreTest("restore no-op preserves unsubmitted batch",()->restoreCase(false,false));
-        restoreTest("restore additive past record preserves only existing batch",()->restoreCase(true,false));
+        restoreTest("restore additive note preserves only existing batch",()->restoreCase(true,false));
         restoreTest("restore active batch is not posted twice",()->restoreCase(false,true));
     }
 
