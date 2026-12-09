@@ -64,5 +64,5 @@ jobs:
           path: |
             build/extraction-transport/*.txt
             build/extraction-transport/*.log
-            build/extraction-transport/result.json
+            build/extraction-transport/*.json
           if-no-files-found: warn

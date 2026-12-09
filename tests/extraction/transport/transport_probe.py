@@ -51,6 +51,20 @@ def available(text):
     return {line.strip().removeprefix("*").strip() for line in text.splitlines()
             if line.strip().removeprefix("*").strip()==LOCAL}
 
+def verify_payload_sizes(full, delta, expected):
+    require(isinstance(full, int) and full >= 0 and isinstance(delta, int) and delta >= 0,
+            "invalid payload inspection")
+    if expected:
+        require(full > 0 and delta == 0, "positive full-backup control missing or unexpected key/value data")
+    else:
+        require(full == 0 and delta == 0, "excluded package has stored payload bytes")
+
+def rejection(text,pkg):
+    lines=text.splitlines()
+    exact=f"Package {pkg} with result: Transport rejected package because it wasn't able to process it at the time"
+    return (lines.count(exact)==1 and lines.count("Backup finished with result: Success")==1 and
+            len([line for line in lines if line.startswith(f"Package {pkg} with result: ")])==1)
+
 def main():
     require(os.environ.get("GITHUB_ACTIONS")=="true" and
             os.environ.get("ORDINARY_DISPOSABLE_EXTRACTION")=="1",
@@ -76,6 +90,14 @@ def main():
     api=shell("getprop","ro.build.version.sdk")
     require(api in ("29","35") and api==os.environ.get("EXPECTED_API"),"incorrect API")
     require(shell("am","get-current-user")=="0","unexpected Android user")
+    # Root is used solely to read the disposable emulator's local transport
+    # archive; no root operation is performed on a user's device.
+    adb("root",timeout=30)
+    adb("wait-for-device",timeout=60)
+    require(shell("id","-u")=="0","NOT REACHED: root transport archive inspection unavailable")
+    require(shell("getprop","ro.kernel.qemu")=="1" or shell("getprop","ro.boot.qemu")=="1",
+            "emulator identity changed after adb root")
+
     shell("getprop","ro.build.fingerprint")
     for pkg in PKGS.values():
         require("package:" not in shell("pm","path",pkg,allow_failure=True),
@@ -134,20 +156,54 @@ def main():
             pkg=PKGS[kind]
             require(selected(shell("bmgr","list","transports"))==[LOCAL],"transport changed")
             result=shell("bmgr","backupnow",pkg,timeout=180)
-            if kind=="excluded" and (
-                    f"Package {pkg} with result: Transport rejected package because it wasn't able to process it at the time" in result.splitlines()
-                    and "Backup finished with result: Success" in result.splitlines()):
-                # Exact all-exclude test is still inconclusive, NOT a success.
-                outcomes[kind]="NOT_PROVEN_TRANSPORT_REJECTED"
-                print("NOT PROVEN exact all-exclusion backup: transport rejected package",flush=True)
+            if kind=="excluded" and rejection(result,pkg):
+                outcomes[kind]="TRANSPORT_REJECTED_PENDING_PAYLOAD_PROOF"
+                print("EXACT exclusion rejected; require direct payload absence and restore inspection",flush=True)
                 continue
             backup_success(result,pkg)
             outcomes[kind]="BACKUP_SUCCESS"
         token=restore_token(shell("bmgr","list","sets"))
+        # The selected local transport's active set is resolved by the positive
+        # control, never by an empty search or unchecked directory assumption.
+        # Android's legacy transport uses /cache/backup; later builds use its
+        # private files directory. Inspect only these allowlisted emulator paths.
+        roots=[f"/data/user/0/com.android.localtransport/files/{int(token,16)}",
+               f"/data/user_de/0/com.android.localtransport/files/{int(token,16)}",
+               f"/cache/backup/{int(token,16)}"]
+        def size(path):
+            require(re.fullmatch(r"/(?:data/user(?:_de)?/0/com\\.android\\.localtransport/files|cache/backup)/[0-9]+/_(?:full|delta)/org\\.ordinary\\.extraction\\.(?:control|excluded|rootonly|externalonly)",path) is not None,
+                    "unapproved transport path")
+            raw=shell("sh","-c",f"'if [ -f {path} ]; then stat -c %s {path}; elif [ -e {path} ]; then exit 3; else echo 0; fi'")
+            require(re.fullmatch(r"[0-9]+",raw) is not None,"invalid full payload stat")
+            return int(raw)
+        def delta_count(root,pkg):
+            path=f"{root}/_delta/{pkg}"
+            raw=shell("sh","-c",f"'if [ -d {path} ]; then find {path} -type f; elif [ -e {path} ]; then exit 3; fi'")
+            entries=raw.splitlines() if raw else []
+            require(all(x.startswith(path+"/") for x in entries),"invalid delta inspection")
+            return len(entries)
+        candidates=[root for root in roots if size(root+"/_full/"+PKGS["control"])>0]
+        require(len(candidates)==1,"NOT REACHED: positive control not uniquely located in local transport archive")
+        root=candidates[0]
+        require(adb("shell","test","-d",root+"/_full",allow_failure=True)[1]==0 and
+                adb("shell","test","-d",root+"/_delta",allow_failure=True)[1]==0,
+                "local transport archive directories unavailable")
+        evidence={}
+        for kind,pkg in PKGS.items():
+            full=size(root+"/_full/"+pkg)
+            delta=delta_count(root,pkg)
+            verify_payload_sizes(full,delta,kind!="excluded")
+            evidence[kind]={"full_bytes":full,"delta_files":delta}
+        # Reject payloads under alternative supported paths as well.
+        for other in roots:
+            if other!=root:
+                verify_payload_sizes(size(other+"/_full/"+PKGS["excluded"]),delta_count(other,PKGS["excluded"]),False)
+        (OUT/"payload-evidence.json").write_text(json.dumps({"root":root,"token":token,"packages":evidence},indent=2)+"\n")
+        print("PASS EXACT PAYLOAD ABSENCE: control and both differential payloads present; excluded full bytes and delta files zero",flush=True)
+
         for kind in ("control","rootonly","externalonly","excluded"):
             pkg=PKGS[kind]
-            if outcomes[kind]!="BACKUP_SUCCESS":
-                continue
+            require(outcomes[kind] in ("BACKUP_SUCCESS","TRANSPORT_REJECTED_PENDING_PAYLOAD_PROOF"),"unverified backup result")
             # Destructive only to the four fresh synthetic fixture packages.
             require(shell("pm","clear","--user","0",pkg)=="Success","fixture clear failed")
             inspect(kind,"inspect","absent")
@@ -160,11 +216,11 @@ def main():
         require(all(outcomes[k]=="RESTORE_VERIFIED" for k in ("control","rootonly","externalonly")),
                 "positive control and complementary fixtures must all restore")
         print("PASS DIFFERENTIAL LOCAL TRANSPORT: control all nine, rootonly root, externalonly external; all nine exclusion domains covered across separate fixtures",flush=True)
-        exact=outcomes["excluded"]=="RESTORE_VERIFIED"
+        exact=outcomes["excluded"]=="RESTORE_VERIFIED" and evidence["excluded"]=={"full_bytes":0,"delta_files":0}
         (OUT/"result.json").write_text(json.dumps({"api":api,"transport":LOCAL,
             "status":"PASS_LOCAL_TRANSPORT_FIXTURES_ONLY" if exact else "PARTIAL_DIFFERENTIAL_ONLY",
             "outcomes":outcomes,"domains":sorted(DOMAINS),
-            "limits":"Differential variants are not simultaneous exact-rule proof; not actual Ordinary upgrade, platform D2D, OEM/cloud guarantee or physical-device evidence."},indent=2)+"\n")
+            "limits":"Exact synthetic fixture uses the same local transport and backup mechanism as controls; not actual Ordinary upgrade, platform D2D, OEM/cloud guarantee or physical-device evidence."},indent=2)+"\n")
         require(exact,"exact all-exclusion fixture remains unproven; differential evidence retained")
     finally:
         adb("logcat","-d","-v","threadtime",timeout=60,allow_failure=True)

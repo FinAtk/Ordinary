@@ -1,9 +1,21 @@
 import unittest
 from transport_probe import check_values, restore_token, backup_success, selected, DOMAINS, LOCAL, restore_expectation
 from differential_rules import variant, validate
-from transport_probe import available
+from transport_probe import available, verify_payload_sizes, rejection
 
 class TransportEvidenceTests(unittest.TestCase):
+    def test_payload_absence(self):
+        verify_payload_sizes(0,0,False)
+        verify_payload_sizes(50,0,True)
+        for full,delta,expected in ((1,0,False),(0,1,False),(0,0,True),(3,1,True),(-1,0,False)):
+            with self.assertRaises(RuntimeError):
+                verify_payload_sizes(full,delta,expected)
+    def test_rejection_requires_exact_result(self):
+        pkg="org.ordinary.extraction.excluded"
+        line=f"Package {pkg} with result: Transport rejected package because it wasn't able to process it at the time"
+        self.assertTrue(rejection(line+"\nBackup finished with result: Success",pkg))
+        self.assertFalse(rejection(line+"\nBackup finished with result: Failed",pkg))
+        self.assertFalse(rejection(line+"\n"+line+"\nBackup finished with result: Success",pkg))
     def test_exact_domain_match(self):
         check_values(dict.fromkeys(DOMAINS,"match"),"match")
         check_values(dict.fromkeys(DOMAINS,"absent"),"absent")
