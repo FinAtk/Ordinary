@@ -221,11 +221,11 @@ final class ReminderAlerts {
         if(token!=p.getLong(TOKEN,-1))return;
         reconcile(c,false);
     }
-    /** Existing local import is future-only; discard unposted batches, keep marks. */
+    /** Replan future imports without discarding previously reserved local alerts.
+     * Retain the original outbox, batch identity, creation time and ledger;
+     * normal recovery submits or acknowledges the batch under existing policy. */
     static void afterRestore(Context c){
         try{
-            SharedPreferences p=state(c);
-            commit(clearOutbox(p.edit()));
             cancel(c,false);
             reconcile(c,true);
         }catch(Exception ex){state(c).edit().putBoolean("error",true).apply();}
