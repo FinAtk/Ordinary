@@ -81,7 +81,8 @@ PROVIDER = 'xml/relay_file_paths'
 PACKAGE_LINE = re.compile(r'Package name=([A-Za-z0-9_.]+) id=([0-9a-fA-F]{2})')
 RESOURCE_LINE = re.compile(r'resource (0x[0-9a-fA-F]{8}) ([A-Za-z0-9_]+/[A-Za-z0-9_.]+)(?:\s.*)?')
 REF = re.compile(r'@ref/(0x[0-9a-fA-F]{8})')
-FILE = re.compile(r'\((?:default)?\) \(file\) (res/xml/[A-Za-z0-9_]+\.xml)(?: type=XML)?(?: src=.+)?')
+FILE = re.compile(r'\((?:default)?\) \(file\) (res/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.xml) type=XML(?: src=.+)?')
+ANY_FILE = re.compile(r'\([^)]*\) \(file\) (\S+)(?:\s.*)?')
 
 def resource_table(dump):
     package_seen = False
@@ -115,8 +116,12 @@ def xml_file(table, name):
     rows = [values for resource, values in table.values() if resource == name]
     require(len(rows) == 1 and len(rows[0]) == 1, 'missing or ambiguous XML resource: '+name)
     match = FILE.fullmatch(rows[0][0])
-    path = 'res/'+name+'.xml'
-    require(match is not None and match.group(1) == path, 'incorrect XML resource file: '+name)
+    require(match is not None, 'XML must map directly to one default binary XML file: '+name)
+    path = match.group(1)
+    # Release optimisation can shorten ZIP paths. Bind to logical identity.
+    owners = [resource for resource, values in table.values() for value in values
+              if (file := ANY_FILE.fullmatch(value)) and file.group(1) == path]
+    require(owners == [name], 'ambiguous or shared XML resource file: '+name)
     return path
 
 def compiled_manifest(text, table):
@@ -160,10 +165,16 @@ def apk_pair(tool, aapt2, before, after, out):
         with zipfile.ZipFile(apk) as z:
             entries=z.namelist()
             require(entries.count(path)==1,'missing/duplicate compiled resource: '+path)
-            require([n for n in entries if n.startswith('res/xml') and n.endswith('/'+Path(path).name)]==[path], 'alternate compiled resource variant: '+path)
-            require(z.read(path)[:2]==b'\x03\x00','resource is not Android binary XML: '+path)
+            # The resource table rejects extra configurations even when
+            # release optimisation hides their conventional filenames.
+            conventional = 'res/'+name+'.xml'
+            variants = [n for n in entries if n.startswith('res/xml') and n.endswith('/'+Path(conventional).name)]
+            require(all(n == path for n in variants), 'alternate or unmapped conventional XML resource: '+name)
+            data = z.read(path)
+            require(len(data)>=8 and data[:2]==b'\x03\x00' and int.from_bytes(data[2:4],'little')==8
+                    and int.from_bytes(data[4:8],'little')==len(data), 'invalid Android binary XML header or length: '+path)
         value=run(tool,'resources','xml','--file','/'+path,apk)
-        (out/(label+'-'+Path(path).name)).write_text(value)
+        (out/(label+'-'+name.split('/')[-1]+'.xml')).write_text(value)
         return value
     old_provider=decoded_xml(before,bt,PROVIDER,'before')
     new_provider=decoded_xml(after,at,PROVIDER,'after')

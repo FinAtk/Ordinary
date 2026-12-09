@@ -97,20 +97,24 @@ def mock_manifest(value,after):
     return value.replace('<manifest ','<manifest package="org.relay.home" ',1)
 
 class MockSdkVerifierTests(unittest.TestCase):
-    def exercise(self, *, after_manifest=AFTER, rules=None, entries=None, command_error=False, expected=None, after_dump=None, after_provider=PROVIDER_XML, compiled_override=None):
+    def exercise(self, *, after_manifest=AFTER, rules=None, entries=None, command_error=False, expected=None, after_dump=None, after_provider=PROVIDER_XML, compiled_override=None, shortened=False):
         rules = XML if rules is None else rules
-        entries = [('res/xml/'+n, b'\x03\x00mock') for n in NAMES] if entries is None else entries
+        before_paths = {'relay_file_paths.xml':'res/e_.xml'} if shortened else {}
+        after_paths = {'relay_file_paths.xml':'res/Q3.xml', NAMES[0]:'res/X1.xml', NAMES[1]:'res/Z2.xml'} if shortened else {}
+        def mapped(path, mapping):
+            return mapping.get(Path(path).name,path) if path == 'res/xml/'+Path(path).name else path
+        entries = [('res/xml/'+n, b'\x03\x00\x08\x00\x08\x00\x00\x00') for n in NAMES] if entries is None else entries
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             before, after, out = root/'before.apk', root/'after.apk', root/'report'
             with zipfile.ZipFile(before, 'w') as z:
-                z.writestr('res/xml/relay_file_paths.xml', b'\x03\x00mock')
+                z.writestr(mapped('res/xml/relay_file_paths.xml',before_paths), b'\x03\x00\x08\x00\x08\x00\x00\x00')
             with warnings.catch_warnings():
                 warnings.simplefilter('ignore', UserWarning)
                 with zipfile.ZipFile(after, 'w') as z:
-                    z.writestr('res/xml/relay_file_paths.xml', b'\x03\x00mock')
+                    z.writestr(mapped('res/xml/relay_file_paths.xml',after_paths), b'\x03\x00\x08\x00\x08\x00\x00\x00')
                     for name,data in entries:
-                        z.writestr(name,data)
+                        z.writestr(mapped(name,after_paths),data)
             def fake_run(args, **kwargs):
                 if command_error:
                     raise subprocess.CalledProcessError(1,args)
@@ -122,9 +126,14 @@ class MockSdkVerifierTests(unittest.TestCase):
                 elif args[1:3] == ['dump','resources']:
                     candidate=Path(args[3]) == after
                     value=after_dump if candidate and after_dump is not None else mock_dump(candidate)
+                    for logical,path in (after_paths if candidate else before_paths).items():
+                        value=value.replace('res/xml/'+logical,path)
                 elif args[1:4] == ['resources','xml','--file']:
-                    name=Path(args[4]).name
-                    value=(after_provider if Path(args[5])==after else PROVIDER_XML) if name=='relay_file_paths.xml' else rules[name]
+                    candidate=Path(args[5])==after
+                    path=args[4].removeprefix('/')
+                    inverse={v:k for k,v in (after_paths if candidate else before_paths).items()}
+                    name=inverse.get(path,Path(path).name)
+                    value=(after_provider if candidate else PROVIDER_XML) if name=='relay_file_paths.xml' else rules[name]
                 else:
                     raise AssertionError(f'unexpected mock invocation: {args}')
                 return subprocess.CompletedProcess(args,0,stdout=value)
@@ -142,11 +151,11 @@ class MockSdkVerifierTests(unittest.TestCase):
     def test_valid_mock_decoder(self):
         self.exercise()
     def test_reject_missing_binary_resource(self):
-        self.exercise(entries=[('res/xml/'+NAMES[0],b'\x03\x00mock')],expected=ValueError)
+        self.exercise(entries=[('res/xml/'+NAMES[0],b'\x03\x00\x08\x00\x08\x00\x00\x00')],expected=ValueError)
     def test_reject_duplicate_resource(self):
-        self.exercise(entries=[('res/xml/'+n,b'\x03\x00mock') for n in (*NAMES,NAMES[0])],expected=ValueError)
+        self.exercise(entries=[('res/xml/'+n,b'\x03\x00\x08\x00\x08\x00\x00\x00') for n in (*NAMES,NAMES[0])],expected=ValueError)
     def test_reject_qualified_alternative(self):
-        self.exercise(entries=[('res/xml/'+n,b'\x03\x00mock') for n in NAMES]+[('res/xml-v31/'+NAMES[0],b'\x03\x00mock')],expected=ValueError)
+        self.exercise(entries=[('res/xml/'+n,b'\x03\x00\x08\x00\x08\x00\x00\x00') for n in NAMES]+[('res/xml-v31/'+NAMES[0],b'\x03\x00\x08\x00\x08\x00\x00\x00')],expected=ValueError)
     def test_reject_plaintext_resource(self):
         self.exercise(entries=[('res/xml/'+n,XML[n].encode()) for n in NAMES],expected=ValueError)
     def test_reject_wrong_decoded_manifest(self):
@@ -176,6 +185,22 @@ class MockSdkVerifierTests(unittest.TestCase):
         self.exercise(after_dump=mock_dump(True).replace('() (file) res/xml/ordinary_backup_rules.xml type=XML','() (file) res/xml/ordinary_backup_rules.xml type=XML\n      (v31) (file) res/xml-v31/ordinary_backup_rules.xml type=XML'),expected=ValueError)
     def test_reject_wrong_package(self):
         self.exercise(after_dump=mock_dump(True).replace('name=org.relay.home','name=org.example.other'),expected=ValueError)
+
+    def test_valid_shortened_archive_paths(self):
+        self.exercise(shortened=True)
+    def test_reject_shared_shortened_path(self):
+        self.exercise(after_dump=mock_dump(True).replace('res/xml/ordinary_backup_rules.xml','res/X1.xml').replace('res/xml/ordinary_data_extraction_rules.xml','res/X1.xml'),expected=ValueError)
+    def test_reject_unsafe_archive_paths(self):
+        from verify_rules import resource_table, xml_file
+        for path in ('../e.xml','res/../e.xml','/res/e.xml','res//e.xml','res/x\\e.xml','res/e.png','res/e.xml\x00'):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                xml_file(resource_table(mock_dump(True).replace('res/xml/ordinary_backup_rules.xml',path)), 'xml/ordinary_backup_rules')
+    def test_reject_wrong_resource_file_type(self):
+        self.exercise(after_dump=mock_dump(True).replace('res/xml/ordinary_backup_rules.xml type=XML','res/xml/ordinary_backup_rules.xml type=PNG'),expected=ValueError)
+    def test_reject_inconsistent_binary_length(self):
+        self.exercise(entries=[('res/xml/'+NAMES[0],b'\x03\x00\x08\x00\x09\x00\x00\x00'),('res/xml/'+NAMES[1],b'\x03\x00\x08\x00\x08\x00\x00\x00')],expected=ValueError)
+    def test_reject_shortened_provider_content_change(self):
+        self.exercise(shortened=True,after_provider=PROVIDER_XML.replace('exports/','other/'),expected=ValueError)
 
 if __name__=='__main__':
     unittest.main(verbosity=2)
