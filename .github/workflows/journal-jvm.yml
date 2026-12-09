@@ -29,6 +29,21 @@ jobs:
           javac --release 17 -d build/journal-jvm journal/src/main/java/org/relay/journal/JournalMachine.java journal/src/test/java/org/relay/journal/JournalMachineTest.java
           java -Xmx64m -cp build/journal-jvm org.relay.journal.JournalMachineTest | tee build/journal-jvm/results.txt
           grep -Fxq 'PASS JVM journal decision model: 435 assertions, 64 promotion/progress combinations; no I/O or scheduler evidence' build/journal-jvm/results.txt
+      - name: Verify canonical planner ownership projection
+        run: |
+          set -euo pipefail
+          javac --release 17 -cp build/journal-jvm -d build/journal-jvm \
+            codec/src/main/java/org/relay/backup/BackupCodec.java \
+            codec/src/main/java/org/relay/backup/MergePlanner.java \
+            policy/src/main/java/org/relay/restore/ReminderRestorePolicy.java \
+            contract/src/main/java/org/relay/contract/RestoreContract.java \
+            codec/src/test/java/org/relay/backup/BackupCodecTest.java \
+            codec/src/test/java/org/relay/backup/MergePlannerTest.java \
+            journal/src/main/java/org/relay/journal/RestoreOwnership.java \
+            journal/src/test/java/org/relay/backup/RestoreOwnershipTest.java
+          git hash-object journal/src/main/java/org/relay/journal/RestoreOwnership.java journal/src/test/java/org/relay/backup/RestoreOwnershipTest.java > build/journal-jvm/ownership-hashes.txt
+          java -Xmx64m -cp build/journal-jvm org.relay.backup.RestoreOwnershipTest | tee build/journal-jvm/ownership-results.txt
+          grep -Fxq 'PASS restore ownership projection: 21 assertions; no I/O or delivery evidence' build/journal-jvm/ownership-results.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
