@@ -1,0 +1,55 @@
+name: Contract-unify JVM
+on:
+  push:
+    branches: ['contract-unify']
+    paths: ['contract/**', '.github/workflows/contract-unify.yml']
+  pull_request:
+    branches: ['development/0.8.7']
+    paths: ['contract/**', 'codec/**', 'policy/**', '.github/workflows/contract-unify.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  jvm-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c62c51211d592e2bf0a4ba712a2eefb87a27374e
+          path: joint-evidence
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Record baseline and verify unchanged original tests
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD:app/src)" = fa16e1f6e11e1bc746a84034542ba09a5fbb41ef
+          test "$(git -C joint-evidence rev-parse HEAD)" = c62c51211d592e2bf0a4ba712a2eefb87a27374e
+          test "$(git hash-object joint-evidence/tests/contracts/PlannerPolicyContractTest.java)" = 3699c9cb4a215d59989d9377f9dff19a89741a15
+          test "$(git hash-object codec/src/test/java/org/relay/backup/MergePlannerTest.java)" = 650e5a2ac16d800698008ec6951b3a4eab09c545
+          test "$(git hash-object policy/src/test/java/org/relay/restore/ReminderRestorePolicyTest.java)" = 4dbf2a806cf28a3d989894794e518acd535178f1
+          test "$(git hash-object codec/src/main/java/org/relay/backup/MergePlanner.java)" = 1d72079e6935a4741d278a85c73f782669de22cb
+          test "$(git hash-object policy/src/main/java/org/relay/restore/ReminderRestorePolicy.java)" = e6b1b39c61d4aade25a62cc17027f759fd0cd9b2
+      - name: Compile and execute unchanged isolated and joint tests, plus canonical parity
+        run: |
+          set -euo pipefail
+          mkdir -p build/contract-jvm
+          javac --release 17 -d build/contract-jvm \
+            codec/src/main/java/org/relay/backup/*.java codec/src/test/java/org/relay/backup/*.java \
+            policy/src/main/java/org/relay/restore/*.java policy/src/test/java/org/relay/restore/*.java \
+            contract/src/main/java/org/relay/contract/*.java contract/src/test/java/org/relay/contract/*.java \
+            joint-evidence/tests/contracts/PlannerPolicyContractTest.java
+          java -cp build/contract-jvm org.relay.backup.BackupCodecTest
+          java -Xmx64m -cp build/contract-jvm org.relay.backup.BackupCodecTest memory
+          java -cp build/contract-jvm org.relay.backup.MergePlannerTest
+          java -Xmx64m -cp build/contract-jvm org.relay.backup.MergePlannerTest memory
+          java -Xmx64m -cp build/contract-jvm org.relay.restore.ReminderRestorePolicyTest
+          java -Xmx64m -cp build/contract-jvm org.relay.contract.PlannerPolicyContractTest
+          java -Xmx64m -cp build/contract-jvm org.relay.contract.RestoreContractTest
