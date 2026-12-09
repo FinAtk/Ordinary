@@ -1,0 +1,65 @@
+name: EXTRACT-1 manifest and compiled rules
+on:
+  pull_request:
+    branches: ['development/0.8.7']
+    paths: ['app/src/main/AndroidManifest.xml', 'app/src/main/res/xml/ordinary_backup_rules.xml', 'app/src/main/res/xml/ordinary_data_extraction_rules.xml', 'tests/extraction/**', '.github/workflows/extraction-exclusions.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compiled-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests/extraction -v
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build same SDK and variants before and after
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/extraction
+          git rev-parse HEAD > build/extraction/checked-out-sha.txt
+          sdk="${ANDROID_HOME:?}"
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" 'platforms;android-35' 'build-tools;35.0.0'
+          git worktree add --detach "$RUNNER_TEMP/extract-before" 8390b495d9c837c560ee222a190c838e1344a1b3
+          bash tests/android/resolve-debug-dependencies.sh
+          gradle --no-daemon :app:assembleDebug :app:assembleRelease
+          (
+            cd "$RUNNER_TEMP/extract-before"
+            bash tests/android/resolve-debug-dependencies.sh
+            gradle --no-daemon :app:assembleDebug :app:assembleRelease
+          )
+      - name: Verify decoded manifests and compiled binary XML
+        shell: bash
+        run: |
+          set -euo pipefail
+          tool="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          test -x "$tool" && test -x "$aapt2"
+          "$aapt2" version > build/extraction/aapt2-version.txt
+          for variant in debug release; do
+            before="$RUNNER_TEMP/extract-before/app/build/outputs/apk/$variant"
+            after="app/build/outputs/apk/$variant"
+            mapfile -t b < <(find "$before" -maxdepth 1 -name '*.apk')
+            mapfile -t a < <(find "$after" -maxdepth 1 -name '*.apk')
+            test "${#b[@]}" = 1 && test "${#a[@]}" = 1
+            python3 tests/extraction/verify_rules.py --apkanalyzer "$tool" --aapt2 "$aapt2" --before "${b[0]}" --after "${a[0]}" --out "build/extraction/$variant"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extraction-compiled-evidence
+          path: |
+            build/extraction/
+            build/reminder-observation/dependency-resolution/
+          if-no-files-found: warn
