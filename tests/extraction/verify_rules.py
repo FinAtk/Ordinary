@@ -6,6 +6,7 @@ import hashlib
 import subprocess
 import json
 import zipfile
+import re
 
 NS = '{http://schemas.android.com/apk/res/android}'
 DOMAINS = {'root','file','database','sharedpref','external','device_root','device_file','device_database','device_sharedpref'}
@@ -74,29 +75,100 @@ def source(root):
     validate_rules(*((main/'res/xml'/n).read_text() for n in NAMES))
     print('PASS SOURCE: exact baseline manifest and all 27 exclusions; NOT APK or transport evidence')
 
-def apk_pair(tool, before, after, out):
-    """Compare matching build variants. Fail rather than guess unresolved resource refs."""
+# AAPT2 35 resource dumps; resolve IDs separately per APK. No hardcoded IDs.
+PACKAGE = 'org.relay.home'
+PROVIDER = 'xml/relay_file_paths'
+PACKAGE_LINE = re.compile(r'Package name=([A-Za-z0-9_.]+) id=([0-9a-fA-F]{2})')
+RESOURCE_LINE = re.compile(r'resource (0x[0-9a-fA-F]{8}) ([A-Za-z0-9_]+/[A-Za-z0-9_.]+)(?:\s.*)?')
+REF = re.compile(r'@ref/(0x[0-9a-fA-F]{8})')
+FILE = re.compile(r'\((?:default)?\) \(file\) (res/xml/[A-Za-z0-9_]+\.xml)(?: type=XML)?(?: src=.+)?')
+
+def resource_table(dump):
+    package_seen = False
+    entries, names = {}, set()
+    current = None
+    for raw in dump.splitlines():
+        line = raw.strip()
+        if line.startswith('Package name='):
+            m = PACKAGE_LINE.fullmatch(line)
+            require(m is not None and m.group(1) == PACKAGE and m.group(2).lower() == '7f' and not package_seen, 'unexpected resource package')
+            package_seen = True
+            current = None
+        elif line.startswith('type '):
+            current = None
+        elif line.startswith('resource '):
+            m = RESOURCE_LINE.fullmatch(line)
+            require(package_seen and m is not None, 'malformed resource entry')
+            ident, name = m.group(1).lower(), m.group(2)
+            require(ident.startswith('0x7f') and ident not in entries and name not in names, 'ambiguous resource mapping')
+            names.add(name)
+            entries[ident] = (name, [])
+            current = entries[ident]
+        elif current is not None and line.startswith('('):
+            current[1].append(line)
+        elif current is not None and current[0].startswith('xml/') and line and line != 'Flag disabled values:':
+            raise ValueError('unrecognised XML resource value: '+line)
+    require(package_seen and entries, 'unrecognised resource table')
+    return entries
+
+def xml_file(table, name):
+    rows = [values for resource, values in table.values() if resource == name]
+    require(len(rows) == 1 and len(rows[0]) == 1, 'missing or ambiguous XML resource: '+name)
+    match = FILE.fullmatch(rows[0][0])
+    path = 'res/'+name+'.xml'
+    require(match is not None and match.group(1) == path, 'incorrect XML resource file: '+name)
+    return path
+
+def compiled_manifest(text, table):
+    node = parse(text)
+    require(node.tag == 'manifest' and node.get('package') == PACKAGE, 'unexpected compiled manifest package')
+    require(len(node.findall('application')) == 1, 'unexpected application count')
+    for elem in node.iter():
+        for key, value in list(elem.attrib.items()):
+            if value.startswith('@'):
+                match = REF.fullmatch(value)
+                require(match is not None and match.group(1).lower() in table, 'unresolved or unknown compiled reference: '+value)
+                elem.set(key, '@'+table[match.group(1).lower()][0])
+    app = node.find('application')
+    meta = [m for p in app.findall('provider') for m in p.findall('meta-data')
+            if m.get(NS+'name') == 'android.support.FILE_PROVIDER_PATHS']
+    require(len(meta) == 1 and meta[0].get(NS+'resource') == '@'+PROVIDER, 'FileProvider reference changed')
+    xml_file(table, PROVIDER)
+    return ET.tostring(node, encoding='unicode')
+
+def apk_pair(tool, aapt2, before, after, out):
+    """Compare matching compiled variants using SDK decoders and per-APK tables."""
     out.mkdir(parents=True, exist_ok=False)
-    def run(*args):
-        return subprocess.run([str(tool),*map(str,args)],check=True,capture_output=True,text=True,timeout=120).stdout
+    def run(executable, *args):
+        return subprocess.run([str(executable),*map(str,args)],check=True,capture_output=True,text=True,timeout=120).stdout
     def inspect(apk, name):
-        result=run('manifest','print',apk)
-        (out/f'{name}-manifest.xml').write_text(result)
-        return result
-    b, a = inspect(before,'before'), inspect(after,'after')
+        manifest = run(tool,'manifest','print',apk)
+        (out/f'{name}-manifest.xml').write_text(manifest)
+        dump = run(aapt2,'dump','resources',apk)
+        (out/f'{name}-resources.txt').write_text(dump)
+        table = resource_table(dump)
+        return compiled_manifest(manifest,table),table
+    b, bt = inspect(before,'before')
+    a, at = inspect(after,'after')
     validate_manifest(b,a)
-    rules=[]
-    with zipfile.ZipFile(after) as z:
-        names=z.namelist()
-        for name in NAMES:
-            path='res/xml/'+name
-            require(names.count(path)==1,'missing/duplicate compiled resource: '+path)
-            require([n for n in names if n.startswith('res/xml') and n.endswith('/'+name)]==[path], 'alternate compiled resource variant: '+name)
+    for ref in REFS.values():
+        name = ref[1:]
+        require(not any(resource == name for resource,_ in bt.values()), 'unexpected baseline extraction resource')
+        xml_file(at,name)
+    def decoded_xml(apk, table, name, label):
+        path = xml_file(table,name)
+        with zipfile.ZipFile(apk) as z:
+            entries=z.namelist()
+            require(entries.count(path)==1,'missing/duplicate compiled resource: '+path)
+            require([n for n in entries if n.startswith('res/xml') and n.endswith('/'+Path(path).name)]==[path], 'alternate compiled resource variant: '+path)
             require(z.read(path)[:2]==b'\x03\x00','resource is not Android binary XML: '+path)
-            value=run('resources','xml','--file','/'+path,after)
-            (out/name).write_text(value)
-            rules.append(value)
-    validate_rules(*rules)
+        value=run(tool,'resources','xml','--file','/'+path,apk)
+        (out/(label+'-'+Path(path).name)).write_text(value)
+        return value
+    old_provider=decoded_xml(before,bt,PROVIDER,'before')
+    new_provider=decoded_xml(after,at,PROVIDER,'after')
+    require(canonical(parse(old_provider))==canonical(parse(new_provider)), 'FileProvider XML changed')
+    validate_rules(*(decoded_xml(after,at,ref[1:],'after') for ref in REFS.values()))
     report={'status':'PASS_COMPILED_XML_ONLY','before_sha256':hashlib.sha256(before.read_bytes()).hexdigest(),'after_sha256':hashlib.sha256(after.read_bytes()).hexdigest(),'limits':'No runtime parser, transport, upgrade or physical evidence.'}
     (out/'result.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report))
@@ -105,15 +177,16 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--source',type=Path)
     p.add_argument('--apkanalyzer',type=Path)
+    p.add_argument('--aapt2',type=Path)
     p.add_argument('--before',type=Path)
     p.add_argument('--after',type=Path)
     p.add_argument('--out',type=Path)
     args=p.parse_args()
-    if args.source is not None and not any([args.apkanalyzer,args.before,args.after,args.out]):
+    if args.source is not None and not any([args.apkanalyzer,args.aapt2,args.before,args.after,args.out]):
         source(args.source)
-    elif args.source is None and all([args.apkanalyzer,args.before,args.after,args.out]):
-        apk_pair(args.apkanalyzer,args.before,args.after,args.out)
+    elif args.source is None and all([args.apkanalyzer,args.aapt2,args.before,args.after,args.out]):
+        apk_pair(args.apkanalyzer,args.aapt2,args.before,args.after,args.out)
     else:
-        p.error('choose --source or all four APK-pair arguments')
+        p.error('choose --source or all five APK-pair arguments')
 if __name__=='__main__':
     main()
