@@ -59,6 +59,9 @@ public final class RestoreOwnership {
             this.existing=Collections.unmodifiableMap(new TreeMap<>(existing));
             this.additions=Collections.unmodifiableMap(new TreeMap<>(additions));
         }
+        public long generation(){return generation;}
+        public long pendingEpoch(){return pendingEpoch;}
+        public JournalMachine.Start start(){return start;}
         public Map<String,Timed> existing(){return existing;}
         public Map<String,Timed> additions(){return additions;}
         public Optional<Origin> origin(String id) {
