@@ -1,9 +1,19 @@
 import unittest
 from transport_probe import check_values, restore_token, backup_success, selected, DOMAINS, LOCAL, restore_expectation
 from differential_rules import variant, validate
-from transport_probe import available, verify_payload_sizes, rejection
+from transport_probe import available, verify_payload_sizes, rejection, validate_payload_path
 
 class TransportEvidenceTests(unittest.TestCase):
+    def test_payload_path_allowlist(self):
+        roots=["/data/user/0/com.android.localtransport/files/1","/data/user_de/0/com.android.localtransport/files/1","/cache/backup/1"]
+        for root in roots:
+            for domain in ("_full","_delta"):
+                for kind in ("control","excluded","rootonly","externalonly"):
+                    validate_payload_path(f"{root}/{domain}/org.ordinary.extraction.{kind}",roots)
+        for bad in (roots[0]+"/_full/org.relay.home", roots[0]+"/_full/../org.ordinary.extraction.control",
+                    roots[0]+"/_full/org.ordinary.extraction.control/extra","/tmp/_full/org.ordinary.extraction.control"):
+            with self.assertRaises(RuntimeError):
+                validate_payload_path(bad,roots)
     def test_payload_absence(self):
         verify_payload_sizes(0,0,False)
         verify_payload_sizes(50,0,True)

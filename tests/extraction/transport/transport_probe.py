@@ -51,6 +51,11 @@ def available(text):
     return {line.strip().removeprefix("*").strip() for line in text.splitlines()
             if line.strip().removeprefix("*").strip()==LOCAL}
 
+def validate_payload_path(path, roots):
+    allowed={f"{root}/{domain}/{pkg}" for root in roots
+             for domain in ("_full","_delta") for pkg in PKGS.values()}
+    require(path in allowed, "unapproved transport path")
+
 def verify_payload_sizes(full, delta, expected):
     require(isinstance(full, int) and full >= 0 and isinstance(delta, int) and delta >= 0,
             "invalid payload inspection")
@@ -171,13 +176,13 @@ def main():
                f"/data/user_de/0/com.android.localtransport/files/{int(token,16)}",
                f"/cache/backup/{int(token,16)}"]
         def size(path):
-            require(re.fullmatch(r"/(?:data/user(?:_de)?/0/com\\.android\\.localtransport/files|cache/backup)/[0-9]+/_(?:full|delta)/org\\.ordinary\\.extraction\\.(?:control|excluded|rootonly|externalonly)",path) is not None,
-                    "unapproved transport path")
+            validate_payload_path(path,roots)
             raw=shell("sh","-c",f"'if [ -f {path} ]; then stat -c %s {path}; elif [ -e {path} ]; then exit 3; else echo 0; fi'")
             require(re.fullmatch(r"[0-9]+",raw) is not None,"invalid full payload stat")
             return int(raw)
         def delta_count(root,pkg):
             path=f"{root}/_delta/{pkg}"
+            validate_payload_path(path,roots)
             raw=shell("sh","-c",f"'if [ -d {path} ]; then find {path} -type f; elif [ -e {path} ]; then exit 3; fi'")
             entries=raw.splitlines() if raw else []
             require(all(x.startswith(path+"/") for x in entries),"invalid delta inspection")
