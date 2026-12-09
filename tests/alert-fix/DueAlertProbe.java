@@ -104,6 +104,126 @@ public final class DueAlertProbe extends Instrumentation {
         if(error[0]==null){passed.add(name);System.out.println("PASS "+name);}
         else {failed.add(name+": "+error[0]);System.out.println("FAIL "+name+": "+error[0]);error[0].printStackTrace();}
     }
+
+    // Exercise the current organiser import confirmation on the real Activity.
+    // Seed the exact durable stage state via the production stage method; this
+    // models an interruption before notify(), not an observed process death.
+    Object restoreStore() throws Exception {
+        Class<?> type=Class.forName("org.relay.home.OrganiserStore",true,c.getClassLoader());
+        Constructor<?> ctor=type.getDeclaredConstructor(File.class);
+        ctor.setAccessible(true);
+        return ctor.newInstance(new File(c.getFilesDir(),"organiser/entries.properties"));
+    }
+    void checkedMain(Case task) throws Exception {
+        final Throwable[] error={null};
+        main(()->{try{task.run();}catch(Throwable e){error[0]=e;}});
+        if(error[0]!=null)throw new AssertionError("main-thread fixture/action",error[0]);
+    }
+    String exportCurrent() throws Exception {
+        Object store=restoreStore();
+        return (String)call(store.getClass(),"exportJson",new Class[]{},store);
+    }
+    void stageRestore(Fixture f) throws Exception {
+        Object store=restoreStore();
+        List<?> entries=(List<?>)call(store.getClass(),"list",new Class[]{},store);
+        call(alerts,"stage",new Class[]{Context.class,List.class,Set.class,long.class,long.class},
+             null,c,entries,Collections.emptySet(),f.at,System.currentTimeMillis());
+        check(p.contains("outbox.v1")&&p.contains("outbox.batch")&&p.contains("outbox.created"),"NOT REACHED: durable reservation");
+        check(p.getString("outbox.v1","").equals(f.due+"|"+local(f.at)),"NOT REACHED: exact reserved occurrence");
+        check(p.getString("ledger.v1","").equals(p.getString("outbox.v1","")),"NOT REACHED: ledger reservation");
+        check(!p.contains("pending")&&notice()==null,"NOT REACHED: unsubmitted batch");
+    }
+    android.view.accessibility.AccessibilityNodeInfo restoreButton() {
+        long until=SystemClock.elapsedRealtime()+10000;
+        while(SystemClock.elapsedRealtime()<until) {
+            android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+            if(root!=null) {
+                boolean title=!root.findAccessibilityNodeInfosByText("Restore organiser data").isEmpty();
+                if(title) for(android.view.accessibility.AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText("Restore"))
+                    if(node.isVisibleToUser()&&node.isClickable()&&"Restore".equalsIgnoreCase(String.valueOf(node.getText())))return node;
+            }
+            SystemClock.sleep(100);
+        }
+        throw new AssertionError("NOT REACHED: actual restore confirmation");
+    }
+    void restoreCase(boolean additive, boolean alreadyPosted) throws Exception {
+        final Fixture[] f={null}; final String[] original={null},reserved={null},mark={null},posted={null},newId={null};
+        checkedMain(()->{
+            f[0]=seed();
+            stageRestore(f[0]);
+            original[0]=exportCurrent();
+            reserved[0]=p.getString("outbox.batch","");
+            mark[0]=p.getString("ledger.v1","");
+        });
+        if(alreadyPosted) {
+            // Recreate the acknowledged-vs-active interruption window without a
+            // production hook; the actual recover() posts the original batch.
+            final Map<String,?> before=new HashMap<>(p.getAll());
+            checkedMain(()->reconcile(false));
+            awaitNotice(true);
+            check(reserved[0].equals(batch()),"NOT REACHED: positive active batch");
+            posted[0]=observation();
+            checkedMain(()->check(p.edit().putString("outbox.v1",(String)before.get("outbox.v1"))
+                .putString("outbox.batch",reserved[0]).putLong("outbox.created",(Long)before.get("outbox.created")).commit(),"active-batch reservation seed"));
+        }
+        org.json.JSONObject backup=new org.json.JSONObject(original[0]);
+        if(additive) {
+            newId[0]=UUID.randomUUID().toString();
+            org.json.JSONObject row=new org.json.JSONObject();
+            row.put("id",newId[0]);row.put("kind","REMINDER");row.put("title","Synthetic imported past reminder");
+            row.put("body","");row.put("when",local(f[0].at));row.put("carrier","");row.put("done",false);
+            backup.getJSONArray("entries").put(row);
+        }
+        File file=File.createTempFile("restore-outbox-", ".json",c.getCacheDir());
+        try {
+            try(FileOutputStream out=new FileOutputStream(file)){out.write(backup.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+            checkedMain(()->call(activity.getClass(),"onActivityResult",new Class[]{int.class,int.class,Intent.class},
+                    activity,27,Activity.RESULT_OK,new Intent().setData(Uri.fromFile(file))));
+            android.view.accessibility.AccessibilityNodeInfo button=restoreButton();
+            check(reserved[0].equals(p.getString("outbox.batch",""))&&mark[0].equals(p.getString("ledger.v1",""))
+                &&(alreadyPosted?posted[0].equals(observation()):notice()==null),"NOT REACHED: reservation survived until confirmation");
+            check(button.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK),"NOT REACHED: Restore button click");
+            // Wait for the real merge and callback, not simply a rendered dialog.
+            waitForIdleSync();
+            long until=SystemClock.elapsedRealtime()+10000;
+            while(SystemClock.elapsedRealtime()<until){
+                if(!p.contains("outbox.v1")&&p.getLong("pending",-1)==f[0].later)break;
+                SystemClock.sleep(100);
+            }
+            final String[] after={null};
+            checkedMain(()->after[0]=exportCurrent());
+            check(additive?after[0].contains(newId[0]):original[0].equals(after[0]),"NOT REACHED: expected merge outcome");
+            check(p.getLong("pending",-1)==f[0].later&&!p.getBoolean("error",false),"future sentinel/scheduler");
+            check(mark[0].equals(p.getString("ledger.v1",""))&&!p.contains("outbox.v1")
+                &&!p.contains("outbox.batch")&&!p.contains("outbox.created"),"ledger/outbox semantics changed");
+            until=SystemClock.elapsedRealtime()+10000;
+            while(notice()==null&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(100);
+            check(reserved[0].equals(batch()),"LOSS: current import discarded reserved unsubmitted batch");
+            String delivered=observation();
+            if(alreadyPosted)check(posted[0].equals(delivered),"duplicate submission of already-active batch");
+            checkedMain(()->{reconcile(true);oldAlarm(f[0]);});
+            unchanged(f[0],mark[0],delivered);
+            nm.cancel(702);awaitNotice(false);
+            checkedMain(()->{reconcile(true);oldAlarm(f[0]);});
+            unchanged(f[0],mark[0],"NONE");
+        } finally {file.delete();}
+    }
+    void restoreTest(String name,Case task) {
+        try{task.run();passed.add(name);System.out.println("PASS "+name);}
+        catch(Throwable ex){failed.add(name+": "+ex);System.out.println("FAIL "+name+": "+ex);ex.printStackTrace();}
+    }
+    void runRestoreCases() {
+        restoreTest("restore positive control: real recovery without import",()->{
+            final Fixture[] f={null};final String[] reserved={null};
+            checkedMain(()->{f[0]=seed();stageRestore(f[0]);reserved[0]=p.getString("outbox.batch","");reconcile(false);});
+            awaitNotice(true);check(reserved[0].equals(batch()),"NOT REACHED: real recovery positive control");
+            delivered(f[0]);
+        });
+        restoreTest("restore no-op preserves unsubmitted batch",()->restoreCase(false,false));
+        restoreTest("restore additive past record preserves only existing batch",()->restoreCase(true,false));
+        restoreTest("restore active batch is not posted twice",()->restoreCase(false,true));
+    }
+
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
@@ -120,6 +240,11 @@ public final class DueAlertProbe extends Instrumentation {
                 Fixture f=fixture[0];
                 result.putString("stream","\nREBOOT_FIXTURE "+f.due+" "+f.at+" "+f.later+" "+f.token+" "+local(f.at)+"\n");
                 finish(Activity.RESULT_OK,result);return;
+            }
+            if("restore-outbox".equals(scenario)){
+                runRestoreCases();
+                result.putString("stream","\n"+String.join("\n",passed.stream().map(n->"PASS CASE "+n).toArray(String[]::new))+"\n"+(failed.isEmpty()?"PASS all restore outbox cases":"FAIL restore outbox cases: "+failed)+"\n");
+                finish(failed.isEmpty()?Activity.RESULT_OK:Activity.RESULT_CANCELED,result);return;
             }
             check("regression".equals(scenario),"unknown scenario");
             test("ordinary launch control / interrupted registration recovery without reset",()->{Fixture f=seed();reconcile(false);verify(f);});
