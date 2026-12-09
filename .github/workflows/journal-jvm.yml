@@ -135,6 +135,13 @@ jobs:
           git hash-object journal/src/main/java/org/relay/home/OwnedFuturePlan.java journal/src/test/java/org/relay/home/OwnedFuturePlanTest.java > build/journal-jvm/owned-future-hashes.txt
           java -Xmx64m -cp build/journal-jvm org.relay.home.OwnedFuturePlanTest | tee build/journal-jvm/owned-future-results.txt
           grep -Fxq 'PASS owned future planning: 29 assertions; existing planner and restore policy; no alarm scheduling' build/journal-jvm/owned-future-results.txt
+      - name: Verify composed restoration and notification sequence
+        run: |
+          set -euo pipefail
+          javac --release 17 -cp build/journal-jvm -d build/journal-jvm journal/src/test/java/org/relay/home/RestoreSequenceTest.java
+          git hash-object journal/src/test/java/org/relay/home/RestoreSequenceTest.java > build/journal-jvm/restore-sequence-hashes.txt
+          java -Xmx64m -cp build/journal-jvm org.relay.home.RestoreSequenceTest | tee build/journal-jvm/restore-sequence-results.txt
+          grep -Eq '^PASS composed restore sequence: [0-9]+ assertions; four host interruption fixtures; simulated alarm/notice evidence; cleanup held$' build/journal-jvm/restore-sequence-results.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
