@@ -221,7 +221,7 @@ final class ReminderAlerts {
         if(token!=p.getLong(TOKEN,-1))return;
         reconcile(c,false);
     }
-    enum ImportReadiness { READY, DEFERRED, PENDING }
+    enum ImportReadiness { READY, DEFERRED, PENDING, UNAVAILABLE }
     /** Import confirmation and receiver both run on the app main thread.
      * Never reset a generation for a non-timed import. If an eligible old
      * obligation is already due, use ordinary recovery and defer mutation.
@@ -246,7 +246,7 @@ final class ReminderAlerts {
             if(p.getBoolean("error",false)||p.contains(OUTBOX)||p.contains(BATCH)||p.contains(CREATED))
                 return ImportReadiness.PENDING;
             return ImportReadiness.DEFERRED;
-        }catch(Exception ex){return ImportReadiness.PENDING;}
+        }catch(Exception ex){return ImportReadiness.UNAVAILABLE;}
     }
     private ReminderAlerts(){}
 }
