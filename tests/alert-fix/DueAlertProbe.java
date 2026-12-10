@@ -14,7 +14,16 @@ public class DueAlertProbe extends Instrumentation {
     final List<String> failed=new ArrayList<>(),passed=new ArrayList<>();
     long seq=90000;
     String scenario="regression";
-    @Override public void onCreate(Bundle args){super.onCreate(args);if(args!=null)scenario=args.getString("scenario","regression");start();}
+    int restoreCaseIndex=-1,restoreCaseSeen=0;
+    final List<String> diagnostics=new ArrayList<>();
+    @Override public void onCreate(Bundle args){
+        super.onCreate(args);
+        if(args!=null){
+            scenario=args.getString("scenario","regression");
+            restoreCaseIndex=Integer.parseInt(args.getString("restore_case_index","-1"));
+        }
+        start();
+    }
     static void check(boolean yes,String why){if(!yes)throw new AssertionError(why);}
     Object call(Class<?> cls,String name,Class<?>[] sig,Object instance,Object... args)throws Exception{
         Method m=cls.getDeclaredMethod(name,sig);m.setAccessible(true);return m.invoke(instance,args);
@@ -234,9 +243,64 @@ public class DueAlertProbe extends Instrumentation {
             unchanged(f[0],mark[0],"NONE");
         } finally {file.delete();}
     }
+    // A fresh instrumentation invocation may select exactly one case.
+    // Every case is still mandatory in the shell runner; this avoids a failed
+    // dialog leaving the next case under an unrelated window or lifecycle.
     void restoreTest(String name,Case task) {
-        try{task.run();passed.add(name);System.out.println("PASS "+name);}
-        catch(Throwable ex){failed.add(name+": "+ex);System.out.println("FAIL "+name+": "+ex);ex.printStackTrace();}
+        int index=restoreCaseSeen++;
+        if(restoreCaseIndex>=0&&restoreCaseIndex!=index)return;
+        try{awaitRestoreForeground();task.run();passed.add(name);System.out.println("PASS "+name);}
+        catch(Throwable ex){
+            failed.add(name+": "+ex);
+            diagnostics.add("FAILED CASE "+index+" "+name+" | "+restoreEvidence());
+            java.io.StringWriter trace=new java.io.StringWriter();
+            ex.printStackTrace(new java.io.PrintWriter(trace));
+            diagnostics.add(trace.toString());
+            System.out.println("FAIL "+name+": "+ex);ex.printStackTrace();
+        }
+    }
+    void awaitRestoreForeground() throws Exception {
+        // Establish a resumed, focused Activity before planting a due or
+        // reserved fixture. A late initial onResume can otherwise legitimately
+        // recover that fixture before the confirmation is reached.
+        long until=SystemClock.elapsedRealtime()+10000;
+        do{
+            waitForIdleSync();
+            final boolean[] focused={false};
+            checkedMain(()->focused[0]=!activity.isFinishing()&&!activity.isDestroyed()&&activity.hasWindowFocus());
+            if(focused[0])return;
+            SystemClock.sleep(100);
+        }while(SystemClock.elapsedRealtime()<until);
+        throw new AssertionError("NOT REACHED: focused restore Activity");
+    }
+    String restoreEvidence(){
+        StringBuilder out=new StringBuilder();
+        try{
+            out.append("pending=").append(p.getLong("pending",-1))
+                .append(" token=").append(p.getLong("token",-1))
+                .append(" mark=").append(p.getString("ledger.v1",""))
+                .append(" outbox=").append(p.getString("outbox.v1",""))
+                .append(" batch=").append(p.getString("outbox.batch",""))
+                .append(" created=").append(p.getLong("outbox.created",-1))
+                .append(" error=").append(p.getBoolean("error",false))
+                .append(" notice=").append(observation());
+            android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+            if(root==null)out.append(" root=null");
+            else{
+                out.append(" root=").append(root.getPackageName());
+                ArrayDeque<android.view.accessibility.AccessibilityNodeInfo> queue=new ArrayDeque<>();
+                queue.add(root);int visited=0;
+                while(!queue.isEmpty()&&visited++<50){
+                    android.view.accessibility.AccessibilityNodeInfo node=queue.remove();
+                    if(node.getText()!=null)out.append(" | ").append(node.getText());
+                    for(int i=0;i<node.getChildCount();i++){
+                        android.view.accessibility.AccessibilityNodeInfo child=node.getChild(i);
+                        if(child!=null)queue.add(child);
+                    }
+                }
+            }
+        }catch(Throwable ex){out.append(" evidence unavailable: ").append(ex);}
+        return out.toString();
     }
 
     void runRestoreCases() {
@@ -270,7 +334,9 @@ public class DueAlertProbe extends Instrumentation {
             }
             if("restore-outbox".equals(scenario)){
                 runRestoreCases();
-                result.putString("stream","\n"+String.join("\n",passed.stream().map(n->"PASS CASE "+n).toArray(String[]::new))+"\n"+(failed.isEmpty()?"PASS all restore outbox cases":"FAIL restore outbox cases: "+failed)+"\n");
+                if(restoreCaseIndex>=0&&(restoreCaseIndex>=restoreCaseSeen||passed.size()+failed.size()!=1))
+                    failed.add("NOT REACHED: requested single restore case "+restoreCaseIndex);
+                result.putString("stream","\n"+String.join("\n",passed.stream().map(n->"PASS CASE "+n).toArray(String[]::new))+"\n"+String.join("\n",diagnostics)+"\n"+(failed.isEmpty()?"PASS all restore outbox cases":"FAIL restore outbox cases: "+failed)+"\n");
                 finish(failed.isEmpty()?Activity.RESULT_OK:Activity.RESULT_CANCELED,result);return;
             }
             check("regression".equals(scenario),"unknown scenario");
