@@ -3,20 +3,26 @@ on:
   push:
     branches: ['reminder-due-alert-fix']
     paths: ['tests/alert-fix/**', 'app/src/**', '.github/workflows/due-alert-fix.yml']
+  pull_request:
+    branches: ['development/0.8.7']
+    paths: ['.github/workflows/due-alert-fix.yml']
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      unreserved:
+        description: Run the existing due-unreserved import probe instead of the due-alert probe
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: ordinary-due-alert-fix
   cancel-in-progress: false
 jobs:
-  regression:
+  build-fixtures:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        api: [29, 35]
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,7 +34,42 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: bash tests/android/resolve-debug-dependencies.sh
+          cache-read-only: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/development/0.8.7') }}
+      - name: Resolve debug dependencies once per workflow (bounded retry)
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=build/reminder-observation/dependency-resolution
+          mkdir -p "$out"
+          for attempt in 1 2 3; do
+            log="$out/attempt-$attempt.log"
+            printf 'attempt=%s start_utc=%s\n' "$attempt" "$(date -u +%FT%TZ)" | tee "$log"
+            if gradle --no-daemon --console=plain --init-script tests/android/resolve-debug-dependencies.gradle :app:ordinaryResolveDebugDependencies 2>&1 | tee -a "$log"; then
+              echo "attempt=$attempt result=success" | tee -a "$log"
+              exit 0
+            else
+              status=("${PIPESTATUS[@]}")
+            fi
+            rc="${status[0]}"
+            tee_rc="${status[1]}"
+            printf 'gradle_exit=%s log_exit=%s\n' "$rc" "$tee_rc" | tee -a "$log"
+            if ((tee_rc != 0)); then exit "$tee_rc"; fi
+            if ((rc == 0 || rc >= 128)); then exit 1; fi
+            if grep -Eiq 'Could not find |status code (401|403|404)|Compilation failed|Execution failed for task .*([Cc]ompile|[Tt]est|[Ll]int)' "$log"; then exit "$rc"; fi
+            if ! grep -Eiq 'Could not (resolve|GET|HEAD|get resource|download)' "$log" ||
+               ! grep -Eiq 'Received status code (429|500|502|503|504)([^0-9]|$)|Read timed out|Connect timed out|Connection reset|Connection timed out|Temporary failure in name resolution' "$log"; then exit "$rc"; fi
+            if ((attempt == 3)); then exit "$rc"; fi
+            echo 'Transient dependency failure; backoff_seconds=60' | tee -a "$log"
+            sleep 60
+          done
+          exit 1
+      - name: Retain dependency attempt logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: due-alert-build-dependency-resolution
+          path: build/reminder-observation/dependency-resolution/
+          if-no-files-found: warn
       - name: Build debug APK with disposable CI-only signing identity
         run: |
           set -euo pipefail
@@ -40,20 +81,28 @@ jobs:
             -Pandroid.injected.signing.key.alias=ordinary-fixture \
             -Pandroid.injected.signing.key.password=android
       - name: Build test-only same-disposable-key probe
+        env:
+          UNRESERVED: ${{ inputs.unreserved || false }}
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:?}"
           TOOLS="$SDK/build-tools/35.0.0"
           JAR="$SDK/platforms/android-35/android.jar"
           mkdir -p build/alert-fix/{classes,dex}
-          cat > build/alert-fix/AndroidManifest.xml <<'EOF'
+          probe_class=DueAlertProbe
+          sources=(tests/alert-fix/DueAlertProbe.java)
+          if [[ "$UNRESERVED" == true ]]; then
+            probe_class=DuePendingImportProbe
+            sources+=(tests/known-gaps/android/DuePendingImportProbe.java)
+          fi
+          cat > build/alert-fix/AndroidManifest.xml <<EOF
           <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.relay.test">
             <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
             <application android:label="Ordinary due alert test" android:debuggable="true"/>
-            <instrumentation android:name="org.relay.test.DueAlertProbe" android:targetPackage="org.relay.home"/>
+            <instrumentation android:name="org.relay.test.$probe_class" android:targetPackage="org.relay.home"/>
           </manifest>
           EOF
-          javac -source 8 -target 8 -cp "$JAR" -d build/alert-fix/classes tests/alert-fix/DueAlertProbe.java
+          javac -source 8 -target 8 -cp "$JAR" -d build/alert-fix/classes "${sources[@]}"
           mapfile -t classes < <(find build/alert-fix/classes -name '*.class')
           "$TOOLS/d8" --min-api 29 --lib "$JAR" --output build/alert-fix/dex "${classes[@]}"
           "$TOOLS/aapt" package -f -M build/alert-fix/AndroidManifest.xml -I "$JAR" -F build/alert-fix/unsigned.apk
@@ -64,6 +113,50 @@ jobs:
             "$TOOLS/apksigner" verify --print-certs "$item" | grep -F 'Signer #1 certificate SHA-256 digest:' >> build/alert-fix/signers.txt
           done
           test "$(sort -u build/alert-fix/signers.txt | wc -l)" = 1
+      - name: Package exact revision and signed fixture hashes
+        run: |
+          set -euo pipefail
+          mkdir -p build/shared-due-alert
+          cp app/build/outputs/apk/debug/app-debug.apk build/shared-due-alert/app-debug.apk
+          cp build/alert-fix/probe.apk build/shared-due-alert/probe.apk
+          cp build/alert-fix/signers.txt build/shared-due-alert/signers.txt
+          git rev-parse HEAD > build/shared-due-alert/source-revision.txt
+          (cd build/shared-due-alert && sha256sum app-debug.apk probe.apk signers.txt source-revision.txt > SHA256SUMS)
+          rm -f "$RUNNER_TEMP/ordinary-due-alert-test.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: due-alert-signed-fixtures
+          path: build/shared-due-alert/
+          if-no-files-found: error
+          retention-days: 7
+  regression:
+    needs: [build-fixtures]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        api: [29, 35]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: due-alert-signed-fixtures
+          path: build/shared-due-alert
+      - name: Verify shared fixture bytes and exact checkout
+        run: |
+          set -euo pipefail
+          (cd build/shared-due-alert && sha256sum -c SHA256SUMS)
+          test "$(cat build/shared-due-alert/source-revision.txt)" = "$(git rev-parse HEAD)"
+          test "$(wc -l < build/shared-due-alert/signers.txt)" = 2
+          test "$(sort -u build/shared-due-alert/signers.txt | wc -l)" = 1
+          mkdir -p app/build/outputs/apk/debug build/alert-fix
+          cp build/shared-due-alert/app-debug.apk app/build/outputs/apk/debug/app-debug.apk
+          cp build/shared-due-alert/probe.apk build/alert-fix/probe.apk
+          cp build/shared-due-alert/{signers.txt,SHA256SUMS,source-revision.txt} build/alert-fix/
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -76,14 +169,14 @@ jobs:
           target: default
           arch: x86_64
           disable-animations: true
-          script: bash tests/alert-fix/run.sh
-      - name: Retain test and preflight evidence
+          script: ${{ inputs.unreserved && 'bash tests/known-gaps/android/due-unreserved-import.sh' || 'bash tests/alert-fix/run.sh' }}
+      - name: Retain regression and shared-artifact evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: due-alert-fix-api-${{ matrix.api }}
           path: |
             build/alert-fix/*.txt
+            build/alert-fix/SHA256SUMS
             build/alert-fix/receiver/
-            build/reminder-observation/dependency-resolution/
           if-no-files-found: warn

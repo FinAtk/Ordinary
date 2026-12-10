@@ -28,6 +28,16 @@ public class OrganiserStoreTest {
         boolean rejected=false;try{s.merge(List.of(task,conflict));}catch(IOException e){rejected=true;}check(rejected&&s.find(task.id)==null&&Arrays.equals(beforeMerge,Files.readAllBytes(file.toPath())),"conflicting backup rejected atomically");
         rejected=false;try{s.merge(List.of(task,task));}catch(IOException e){rejected=true;}check(rejected&&Arrays.equals(beforeMerge,Files.readAllBytes(file.toPath())),"duplicate backup IDs rejected");
         check(new OrganiserStore(file).find(restored.id)!=null,"restored data persists");
+        check(s.merge(List.of(early))==0,"existing identical timed row remains no-op");
+        for(OrganiserStore.Kind kind:OrganiserStore.Kind.values())if(OrganiserPlan.timed(kind)){
+            for(boolean done:new boolean[]{false,true}){
+                var timed=OrganiserStore.create(kind,"Imported timed","","2099-12-02T10:00","").completed(done);
+                var extra=OrganiserStore.create(OrganiserStore.Kind.NOTE,"Mixed non-timed","","","");
+                byte[] original=Files.readAllBytes(file.toPath());
+                boolean blocked=false;try{s.merge(List.of(extra,timed));}catch(OrganiserStore.TimedImportUnavailable expected){blocked=true;}
+                check(blocked&&s.find(extra.id)==null&&s.find(timed.id)==null&&Arrays.equals(original,Files.readAllBytes(file.toPath())),"mixed timed import refused atomically: "+kind+" done="+done);
+            }
+        }
         System.out.println("Organiser tests: "+count+" passed");
         }finally{try(var paths=Files.walk(dir)){for(Path p:paths.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(p);}}
     }

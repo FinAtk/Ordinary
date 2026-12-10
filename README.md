@@ -28,6 +28,8 @@ A new phone starts empty by design for Ordinary's own local data. Ordinary opts 
 
 These rules have been tested with synthetic data on Android 10 and 15 AOSP emulators; physical OEM backup and device-to-device migration behaviour remains unverified. Do not assume that every manufacturer's transfer mechanism honours the exclusions. Copies exported to external providers are subject to those providers' own backup and sync behaviour.
 
+New timed items (reminders and calendar events) cannot be imported yet; existing items are unchanged and non-timed backups can still be imported.
+
 ## Build and test
 
 Prerequisites: JDK 17, Android SDK Platform 35, Gradle 8.9 (AGP 8.7.3). Minimum Android 10 (API 29).
