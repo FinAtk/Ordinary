@@ -1,6 +1,7 @@
 """Real alarm smoke on a fresh disposable AOSP emulator. No physical-device use.
 Fixtures are synthetic and installed with debug run-as, not a production API.
 """
+import os
 import datetime as dt
 import hashlib
 import re
@@ -9,6 +10,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from smoke_helpers import adb_checked, dump_xml
 
 PKG = "org.relay.home"
 APK = "app/build/outputs/apk/debug/app-debug.apk"
@@ -20,7 +22,7 @@ assert len(serials) == 1, "Exactly one running emulator required"
 SERIAL = serials[0]
 
 def adb(*args, data=None, timeout=60):
-    return subprocess.check_output(["adb", "-s", SERIAL, *args], input=data, text=True, timeout=timeout, stderr=subprocess.STDOUT).strip()
+    return adb_checked(SERIAL, *args, timeout=timeout, data=data, capture_stderr=True, strip=True)
 
 def shell(*args):
     return adb("shell", *args)
@@ -293,9 +295,7 @@ try:
     start()
     wait_for(lambda: scheduler("precise",original_at),"original reminder scheduled before edit")
     def ui():
-        shell("uiautomator","dump","/sdcard/ordinary-reminder-ui.xml")
-        raw=shell("cat","/sdcard/ordinary-reminder-ui.xml")
-        (OUT/"last-ui.xml").write_text(raw)
+        raw=dump_xml(adb,"/sdcard/ordinary-reminder-ui.xml",OUT/"last-ui.xml")
         return ET.fromstring(raw)
     def ui_match(node,label):
         text=(node.get("text") or "").casefold()
@@ -407,6 +407,106 @@ try:
     start()
     assert state().get("ledger.v1")=="" and state().get("pending") is None,"Empty store cleanup not durable"
     print("PASS verified-empty orphan cleanup survives restart",flush=True)
+    if os.environ.get("ORDINARY_INFORMATIONAL_DST")=="1":
+        # DST draft preservation through the actual watermark warning dialog.
+        # Test only on this disposable emulator; set a real zone, never the clock.
+        # Derive the next gap and overlap from the host's IANA rules and confirm
+        # the device zone and the app's own error/disabled button, not a simulated UI.
+        from zoneinfo import ZoneInfo
+        old_zone=shell("getprop","persist.sys.timezone")
+        assert old_zone, "Original emulator timezone unavailable"
+        old_auto=shell("settings","get","global","auto_time_zone")
+        zone_id="America/New_York"
+        zone=ZoneInfo(zone_id)
+        try:
+            shell("settings","put","global","auto_time_zone","0")
+            shell("cmd","alarm","set-timezone",zone_id)
+            wait_for(lambda: shell("getprop","persist.sys.timezone")==zone_id,"DST fixture timezone applied")
+            now=dt.datetime.fromtimestamp(epoch(),zone).replace(tzinfo=None)
+            candidates={}
+            # Future dates only, avoid testing "past time" instead of DST.
+            # On this IANA zone both transitions occur on Sunday in the early morning.
+            for n in range(1,740):
+                day=now.date()+dt.timedelta(days=n)
+                if day.weekday()!=6: continue
+                for hour in (1,2):
+                    v=dt.datetime.combine(day,dt.time(hour,30))
+                    valid=set()
+                    for fold in (0,1):
+                        aware=v.replace(tzinfo=zone,fold=fold)
+                        utc=aware.astimezone(dt.timezone.utc)
+                        if utc.astimezone(zone).replace(tzinfo=None)==v:
+                            valid.add(utc)
+                    if len(valid)==0 and "gap" not in candidates:candidates["gap"]=v
+                    if len(valid)==2 and "overlap" not in candidates:candidates["overlap"]=v
+                if len(candidates)==2:break
+            assert set(candidates)=={"gap","overlap"},"Could not derive DST fixtures"
+            for case in ("gap","overlap"):
+                invalid=candidates[case]
+                value=invalid.isoformat(timespec="seconds")
+                record_id=str(uuid.uuid4())
+                original=(invalid+dt.timedelta(days=3)).replace(hour=12,minute=0)
+                mark=original-dt.timedelta(days=1)
+                original_value=original.isoformat(timespec="seconds")
+                original_title="DST original "+case
+                draft_title="DST draft "+case
+                draft_body="Keep these details "+case
+                shell("am","force-stop",PKG)
+                lines=["schema=1","count=1"]
+                for k,v in {"id":record_id,"kind":"REMINDER","title":original_title,"body":"Original body",
+                            "when":original_value,"carrier":"","done":"false"}.items():
+                    lines.append("0."+k+"="+v)
+                write_store(lines)
+                before=shell("run-as",PKG,"cat","files/organiser/entries.properties")
+                root=ET.Element("map")
+                # No active reminder alerts in this isolated fixture; history still
+                # drives the editor confirmation. Avoid scheduling synthetic alerts.
+                for name in ("reminders.enabled","reminders.precise"):
+                    ET.SubElement(root,"boolean",name=name,value="false")
+                for k,v in {"title":draft_title,"body":draft_body,"when":value}.items():
+                    ET.SubElement(root,"string",name="draft."+record_id+"."+k).text=v
+                write("shared_prefs/relay.xml",ET.tostring(root,encoding="unicode"))
+                root=ET.Element("map")
+                ET.SubElement(root,"string",name="ledger.v1").text=record_id+"|"+mark.isoformat(timespec="seconds")
+                ET.SubElement(root,"long",name="token",value="40000")
+                write("shared_prefs/ordinary_reminder_alarm.xml",ET.tostring(root,encoding="unicode"))
+                start()
+                tap("Organiser",scroll=True)
+                tap("Reminders",scroll=True)
+                tap(original_title,scroll=True)
+                tap("Edit")
+                wait_for(lambda: editor_value(draft_title),"DST "+case+" draft opened")
+                tap("Save")
+                wait_for(lambda: ui_visible("Earlier alert already reserved"),"DST "+case+" warning opened")
+                warning=ui()
+                error_fragment=("does not exist because the clocks move forward" if case=="gap" else "occurs twice because the clocks move back")
+                assert any(error_fragment in (n.get("text") or "") for n in warning.iter("node")), "Wrong DST explanation for "+case
+                button=next((n for n in warning.iter("node") if ui_match(n,"Create new reminder")),None)
+                assert button is not None and button.get("enabled")=="false","Invalid DST new-reminder action enabled"
+                (OUT/("dst-"+case+"-warning.xml")).write_text(ET.tostring(warning,encoding="unicode"))
+                tap("Keep editing")
+                wait_for(lambda: editor_value(draft_title) and editor_value(draft_body) and editor_value(value)
+                         and not ui_visible("Earlier alert already reserved"),"DST "+case+" draft retained after warning")
+                (OUT/("dst-"+case+"-retained.xml")).write_text(ET.tostring(ui(),encoding="unicode"))
+                assert shell("run-as",PKG,"cat","files/organiser/entries.properties")==before,"DST warning changed saved store"
+                prefs=ET.fromstring(shell("run-as",PKG,"cat","shared_prefs/relay.xml"))
+                values={e.attrib["name"]:e.text for e in prefs if e.tag=="string"}
+                for k,v in {"title":draft_title,"body":draft_body,"when":value}.items():
+                    assert values.get("draft."+record_id+"."+k)==v,"DST draft not durably retained: "+k
+                tap("Keep draft")
+                wait_for(lambda: ui_visible(original_title) and not editor_value(draft_title),"DST "+case+" editor closed with draft")
+                tap(original_title,scroll=True)
+                tap("Edit")
+                wait_for(lambda: editor_value(draft_title) and editor_value(draft_body) and editor_value(value),"DST "+case+" draft reopened unchanged")
+                assert shell("run-as",PKG,"cat","files/organiser/entries.properties")==before,"DST reopen changed store"
+                (OUT/("dst-"+case+"-reopened.xml")).write_text(ET.tostring(ui(),encoding="unicode"))
+                print("PASS DST "+case+" disabled action, warning return, durable draft and unchanged store",flush=True)
+        finally:
+            shell("am","force-stop",PKG)
+            shell("cmd","alarm","set-timezone",old_zone)
+            if old_auto=="null":shell("settings","delete","global","auto_time_zone")
+            else:shell("settings","put","global","auto_time_zone",old_auto)
+            assert shell("getprop","persist.sys.timezone")==old_zone,"Could not restore emulator timezone"
     print("PASS local reminder scheduling, delivery and recovery", flush=True)
 finally:
     for filename, args in [

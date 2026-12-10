@@ -1,0 +1,40 @@
+name: Planner and policy contract JVM
+on:
+  push:
+    branches: ['development/0.8.7', 'main']
+    paths: ['tests/contracts/**', '.github/workflows/restore-contract.yml']
+  pull_request:
+    branches: ['development/0.8.7', 'main']
+    paths: ['tests/contracts/**', '.github/workflows/restore-contract.yml']
+permissions:
+  contents: read
+jobs:
+  joint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 55896ef558b4e47cc7031481627caf160af9dfc4
+          path: planner-lane
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 8ec148aba5466dd5db4ef50f72f14f1302c5ba75
+          path: policy-lane
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile real pinned implementations together without merging
+        run: |
+          set -euo pipefail
+          test "$(git -C planner-lane rev-parse HEAD)" = 55896ef558b4e47cc7031481627caf160af9dfc4
+          test "$(git -C policy-lane rev-parse HEAD)" = 8ec148aba5466dd5db4ef50f72f14f1302c5ba75
+          mkdir -p build/restore-contract
+          javac --release 17 -d build/restore-contract planner-lane/codec/src/main/java/org/relay/backup/*.java policy-lane/policy/src/main/java/org/relay/restore/*.java tests/contracts/PlannerPolicyContractTest.java
+          java -Xmx64m -cp build/restore-contract org.relay.contract.PlannerPolicyContractTest
