@@ -382,6 +382,8 @@ public class HomeActivity extends Activity {
         if(ready!=ReminderAlerts.ImportReadiness.READY){
             importMessage(ready==ReminderAlerts.ImportReadiness.DEFERRED
                 ?"A reminder was due. Your import has not started. Try again when you're ready."
+                :ready==ReminderAlerts.ImportReadiness.REVIEWED
+                    ?"Reminder status changed. Your import has not started. Try again when you're ready."
                 :ready==ReminderAlerts.ImportReadiness.PENDING
                     ?"Your reminder is still pending. Your import has not started."
                     :"Import could not start. Check your organiser data and reminder status.");

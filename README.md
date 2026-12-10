@@ -22,6 +22,12 @@ Ordinary is pre-alpha, not a production-ready phone or replacement Android OS. S
 - Optional interoperability with self-hosted systems; failure of an optional service must not compromise core functionality.
 - Dependable task completion and native recovery before extra features; explicit failures and accessible controls before visual minimalism. No compulsory attention monitoring or engagement metrics.
 
+## Automatic backup and migration
+
+A new phone starts empty by design for Ordinary's own local data. Ordinary opts out of automatic Android backup and defines exclusion rules for cloud backup and device-to-device transfer. Explicit export, followed by supported import, is the supported route for transferring your information. The current organiser export does not include all correspondence, files or settings. Keep your own exports and verify their contents before replacing a device.
+
+These rules have been tested with synthetic data on Android 10 and 15 AOSP emulators; physical OEM backup and device-to-device migration behaviour remains unverified. Do not assume that every manufacturer's transfer mechanism honours the exclusions. Copies exported to external providers are subject to those providers' own backup and sync behaviour.
+
 New timed items (reminders and calendar events) cannot be imported yet; existing items are unchanged and non-timed backups can still be imported.
 
 ## Build and test

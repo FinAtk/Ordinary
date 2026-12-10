@@ -102,9 +102,42 @@ public final class DuePendingImportProbe extends DueAlertProbe {
         check(!p.contains("outbox.v1")&&p.getLong("pending",-1)==f[0].later&&!p.getBoolean("error",false),"future sentinel or recovery failed");
         String posted=observation();checkedMain(()->{reconcile(true);oldAlarm(f[0]);});unchanged(f[0],mark,posted);
     }
+    // Existing expiry/ineligibility policy may clear a reservation without
+    // posting. Verify the real confirmation path reports this honestly.
+    void clearedReservationCase(boolean expired)throws Exception{
+        final Fixture[] f={null};final String[] original={null},mark={null};
+        checkedMain(()->{
+            f[0]=seed();stageRestore(f[0]);mark[0]=p.getString("ledger.v1","");
+            if(expired){
+                check(p.edit().putLong("outbox.created",System.currentTimeMillis()-25L*60*60*1000).commit(),"expiry fixture");
+            }else{
+                Object store=restoreStore();Object entry=call(store.getClass(),"find",new Class[]{String.class},store,f[0].due);
+                check(entry!=null,"reserved record exists");
+                Object completed=call(entry.getClass(),"completed",new Class[]{boolean.class},entry,true);
+                call(store.getClass(),"put",new Class[]{entry.getClass()},store,completed);
+            }
+            original[0]=exportCurrent();
+            check(p.contains("outbox.v1")&&notice()==null,"NOT REACHED: unsubmitted reservation before import");
+        });
+        String note=UUID.randomUUID().toString();File file=backup(original[0],row(note,"NOTE",""));
+        try{
+            confirmImport(file);
+            dismissImportMessage("Reminder status changed. Your import has not started.");
+            final String[] after={null};checkedMain(()->after[0]=exportCurrent());
+            check(original[0].equals(after[0]),"Deferred import must not mutate records");
+            check(notice()==null,"Expired/ineligible reservation must not post");
+            check(!p.contains("outbox.v1")&&!p.contains("outbox.batch")&&!p.contains("outbox.created"),"Existing disposition must clear reservation");
+            unchanged(f[0],mark[0],"NONE");
+            confirmImport(file);checkedMain(()->after[0]=exportCurrent());
+            check(after[0].contains(note),"Non-timed retry succeeds after disposition");
+            unchanged(f[0],mark[0],"NONE");
+        }finally{file.delete();}
+    }
     @Override void runRestoreCases() {
         super.runRestoreCases();
         restoreTest("additive import preserves existing due unreserved obligation",()->duePendingImportCase());
         restoreTest("merge boundary recovery excludes imported history",()->mergeBoundaryRecoveryCase());
+        restoreTest("expired reservation defers without false delivery claim",()->clearedReservationCase(true));
+        restoreTest("ineligible reservation defers without false delivery claim",()->clearedReservationCase(false));
     }
 }

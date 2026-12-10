@@ -135,9 +135,11 @@ final class ReminderAlerts {
     /** A fixed notification ID, durable batch marker and active-notification lookup
      * make retry idempotent while the original notice remains active. Android's
      * notification service is not part of our local transaction. */
-    private static void recover(Context c,List<OrganiserStore.Entry> all,Set<String> enabled,long now){
+    // True means submission or matching active-batch acknowledgement occurred,
+    // not merely that an expired/ineligible reservation was cleared.
+    private static boolean recover(Context c,List<OrganiserStore.Entry> all,Set<String> enabled,long now){
         SharedPreferences p=state(c);
-        if(!p.contains(OUTBOX))return;
+        if(!p.contains(OUTBOX))return false;
         String batch=p.getString(BATCH,"");
         if(!UUID.fromString(batch).toString().equals(batch)||!p.contains(CREATED))throw new IllegalStateException("Invalid alert outbox");
         Map<String,LocalDateTime> due=ReminderPlan.Ledger.decode(p.getString(OUTBOX,""));
@@ -151,7 +153,7 @@ final class ReminderAlerts {
         if(nm==null)throw new IllegalStateException("Notification service unavailable");
         for(StatusBarNotification active:nm.getActiveNotifications()){
             if(active.getId()==NOTICE&&batch.equals(active.getNotification().extras.getString(MARKER))){
-                commit(clearOutbox(p.edit()));return;
+                commit(clearOutbox(p.edit()));return true;
             }
         }
         long created=p.getLong(CREATED,0);
@@ -162,7 +164,7 @@ final class ReminderAlerts {
         }
         // Already-reserved batches can be recovered after a clock rollback. Expired,
         // disabled, edited or deleted occurrences are discarded, but marks remain.
-        if(count==0||now-created>ReminderPlan.MAX_LATE){commit(clearOutbox(p.edit()));return;}
+        if(count==0||now-created>ReminderPlan.MAX_LATE){commit(clearOutbox(p.edit()));return false;}
         Intent open=new Intent(c,HomeActivity.class).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent content=PendingIntent.getActivity(c,NOTICE,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         Bundle extras=new Bundle();extras.putString(MARKER,batch);
@@ -173,30 +175,31 @@ final class ReminderAlerts {
         nm.notify(NOTICE,n);
         // Acknowledge only after submission; if interrupted, next launch checks
         // the active batch before retrying. Never claim the user saw the notice.
-        commit(clearOutbox(p.edit()));
+        commit(clearOutbox(p.edit()));return true;
     }
-    static void reconcile(Context c,boolean reset){
+    static void reconcile(Context c,boolean reset){reconcileSubmission(c,reset);}
+    private static boolean reconcileSubmission(Context c,boolean reset){
         SharedPreferences p=state(c);
         try{
             OrganiserStore.Snapshot snapshot=records(c);
             List<OrganiserStore.Entry> all=snapshot.entries;
             prune(c,snapshot);
-            if(!settings(c).getBoolean(ENABLED,false)){cancel(c,true);return;}
+            if(!settings(c).getBoolean(ENABLED,false)){cancel(c,true);return false;}
             channel(c);
-            if(!allowed(c)){cancel(c,true);return;}
+            if(!allowed(c)){cancel(c,true);return false;}
             Set<String> enabled=eventAlerts(c);
             long now=System.currentTimeMillis();
-            recover(c,all,enabled,now);
+            boolean submitted=recover(c,all,enabled,now);
             long pending=p.getLong(PENDING,ReminderPlan.NONE);
             // Recover a due alarm if the process died before staging the batch.
             if(pending!=ReminderPlan.NONE&&pending<=now){
                 stage(c,all,enabled,pending,now);
-                recover(c,all,enabled,now);
+                submitted=recover(c,all,enabled,now)||submitted;
             }
             // Reset may replace the alarm, but must not erase a due obligation before staging it.
             if(reset)cancel(c,false);
             long at=ReminderPlan.next(all,ZoneId.systemDefault(),now,ReminderPlan.NONE,enabled,marks(p));
-            if(at==ReminderPlan.NONE){cancel(c,false);commit(p.edit().putBoolean("error",false));return;}
+            if(at==ReminderPlan.NONE){cancel(c,false);commit(p.edit().putBoolean("error",false));return submitted;}
             AlarmManager a=c.getSystemService(AlarmManager.class);if(a==null)throw new IllegalStateException("Alarm service unavailable");
             long previous=p.getLong(TOKEN,0),token=previous+1;
             // Record new generation first; an old callback can no longer stage it.
@@ -210,10 +213,11 @@ final class ReminderAlerts {
                 catch(SecurityException denied){fallback=true;a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,operation);}
             }else a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,trigger,operation);
             p.edit().putBoolean("fallback",fallback).putString("scheduledMode",precise&&!fallback?"precise":"approximate").apply();
+            return submitted;
         }catch(Exception ex){
             // Preserve pending/ledger/outbox for the next permitted reconciliation.
             // Core launcher and record storage must survive scheduler failure.
-            p.edit().putBoolean("error",true).apply();
+            p.edit().putBoolean("error",true).apply();return false;
         }
     }
     static void fire(Context c,long token){
@@ -221,7 +225,7 @@ final class ReminderAlerts {
         if(token!=p.getLong(TOKEN,-1))return;
         reconcile(c,false);
     }
-    enum ImportReadiness { READY, DEFERRED, PENDING, UNAVAILABLE }
+    enum ImportReadiness { READY, DEFERRED, REVIEWED, PENDING, UNAVAILABLE }
     /** Import confirmation and receiver both run on the app main thread.
      * Never reset a generation for a non-timed import. If an eligible old
      * obligation is already due, use ordinary recovery and defer mutation.
@@ -242,10 +246,10 @@ final class ReminderAlerts {
             channel(c);
             if(!enabled||!allowed(c)||!snapshot.verified)return ImportReadiness.PENDING;
             if(reserved&&!p.contains(OUTBOX))return ImportReadiness.PENDING;
-            reconcile(c,false);
+            boolean submitted=reconcileSubmission(c,false);
             if(p.getBoolean("error",false)||p.contains(OUTBOX)||p.contains(BATCH)||p.contains(CREATED))
                 return ImportReadiness.PENDING;
-            return ImportReadiness.DEFERRED;
+            return submitted?ImportReadiness.DEFERRED:ImportReadiness.REVIEWED;
         }catch(Exception ex){return ImportReadiness.UNAVAILABLE;}
     }
     private ReminderAlerts(){}
