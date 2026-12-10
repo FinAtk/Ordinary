@@ -84,13 +84,16 @@ final class OrganiserStore {
     synchronized void put(Entry e)throws IOException{validate(e);List<Entry> all=list();for(int i=0;i<all.size();i++)if(all.get(i).id.equals(e.id)){all.set(i,e);write(all);return;}if(all.size()>=MAX)throw new IOException("Local organiser limit reached");all.add(e);write(all);}
     synchronized void remove(String id)throws IOException{List<Entry> all=list();if(all.removeIf(e->e.id.equals(id)))write(all);}
     /** Add missing entries, never overwrite a different local entry. All-or-nothing. */
+    static final class TimedImportUnavailable extends IOException {
+        TimedImportUnavailable(){super("New timed items cannot be imported yet.");}
+    }
     synchronized int merge(List<Entry> incoming)throws IOException{
         if(incoming.size()>MAX)throw new IOException("Too many entries in backup");
         List<Entry> all=list();Map<String,Entry> existing=new HashMap<>();for(Entry e:all)existing.put(e.id,e);
         Set<String> ids=new HashSet<>();int added=0;
         for(Entry e:incoming){validate(e);if(!ids.add(e.id))throw new IOException("Duplicate ID in backup");Entry old=existing.get(e.id);
             if(old!=null){if(old.kind!=e.kind||!old.title.equals(e.title)||!old.body.equals(e.body)||!old.when.equals(e.when)||!old.carrier.equals(e.carrier)||old.done!=e.done)throw new IOException("Backup conflicts with an existing entry; nothing imported");}
-            else {all.add(e);added++;}
+            else {if(OrganiserPlan.timed(e.kind))throw new TimedImportUnavailable();all.add(e);added++;}
         }
         if(all.size()>MAX)throw new IOException("Local organiser limit reached");if(added>0)write(all);return added;
     }
