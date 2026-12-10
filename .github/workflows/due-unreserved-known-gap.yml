@@ -1,0 +1,28 @@
+name: Due-unreserved import regression
+on:
+  push:
+    branches: ['restore-outbox-fix', 'reminder-due-unreserved-fix']
+    paths: ['tests/known-gaps/**', 'tests/alert-fix/**', 'app/src/**', '.github/workflows/due-unreserved-known-gap.yml']
+  pull_request:
+    branches: ['development/0.8.7']
+    paths: ['app/src/**', 'tests/known-gaps/**', 'tests/alert-fix/**', '.github/workflows/due-unreserved-known-gap.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ordinary-due-unreserved-known-gap
+  cancel-in-progress: false
+jobs:
+  informational-due-unreserved:
+    uses: ./.github/workflows/due-alert-fix.yml
+    with:
+      unreserved: true
+  due-unreserved-summary:
+    name: Due-unreserved required regression summary
+    needs: [informational-due-unreserved]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          MATRIX_RESULT: ${{ needs.informational-due-unreserved.result }}
+        run: test "$MATRIX_RESULT" = success
