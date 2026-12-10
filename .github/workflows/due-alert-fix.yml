@@ -7,6 +7,13 @@ on:
     branches: ['development/0.8.7']
     paths: ['.github/workflows/due-alert-fix.yml']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      unreserved:
+        description: Run the existing due-unreserved import probe instead of the due-alert probe
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -27,6 +34,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+          cache-read-only: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/development/0.8.7') }}
       - name: Resolve debug dependencies once per workflow (bounded retry)
         shell: bash
         run: |
@@ -73,20 +81,28 @@ jobs:
             -Pandroid.injected.signing.key.alias=ordinary-fixture \
             -Pandroid.injected.signing.key.password=android
       - name: Build test-only same-disposable-key probe
+        env:
+          UNRESERVED: ${{ inputs.unreserved || false }}
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:?}"
           TOOLS="$SDK/build-tools/35.0.0"
           JAR="$SDK/platforms/android-35/android.jar"
           mkdir -p build/alert-fix/{classes,dex}
-          cat > build/alert-fix/AndroidManifest.xml <<'EOF'
+          probe_class=DueAlertProbe
+          sources=(tests/alert-fix/DueAlertProbe.java)
+          if [[ "$UNRESERVED" == true ]]; then
+            probe_class=DuePendingImportProbe
+            sources+=(tests/known-gaps/android/DuePendingImportProbe.java)
+          fi
+          cat > build/alert-fix/AndroidManifest.xml <<EOF
           <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.relay.test">
             <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
             <application android:label="Ordinary due alert test" android:debuggable="true"/>
-            <instrumentation android:name="org.relay.test.DueAlertProbe" android:targetPackage="org.relay.home"/>
+            <instrumentation android:name="org.relay.test.$probe_class" android:targetPackage="org.relay.home"/>
           </manifest>
           EOF
-          javac -source 8 -target 8 -cp "$JAR" -d build/alert-fix/classes tests/alert-fix/DueAlertProbe.java
+          javac -source 8 -target 8 -cp "$JAR" -d build/alert-fix/classes "${sources[@]}"
           mapfile -t classes < <(find build/alert-fix/classes -name '*.class')
           "$TOOLS/d8" --min-api 29 --lib "$JAR" --output build/alert-fix/dex "${classes[@]}"
           "$TOOLS/aapt" package -f -M build/alert-fix/AndroidManifest.xml -I "$JAR" -F build/alert-fix/unsigned.apk
@@ -153,13 +169,14 @@ jobs:
           target: default
           arch: x86_64
           disable-animations: true
-          script: bash tests/alert-fix/run.sh
-      - name: Retain test and preflight evidence
+          script: ${{ inputs.unreserved && 'bash tests/known-gaps/android/due-unreserved-import.sh' || 'bash tests/alert-fix/run.sh' }}
+      - name: Retain regression and shared-artifact evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: due-alert-fix-api-${{ matrix.api }}
           path: |
             build/alert-fix/*.txt
+            build/alert-fix/SHA256SUMS
             build/alert-fix/receiver/
           if-no-files-found: warn
