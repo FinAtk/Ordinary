@@ -11,6 +11,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from smoke_helpers import adb_checked, dump_xml
+from reboot_observation import RebootObservation
 
 PKG = "org.relay.home"
 APK = "app/build/outputs/apk/debug/app-debug.apk"
@@ -178,20 +179,31 @@ try:
     wait_for(posted, "actual local notification posted during Doze", 180)
     # Scheduler must skip the unselected daily event and advance to opted-in event.
     wait_for(lambda: scheduler("precise", recurring), "next opted-in recurring occurrence scheduled")
-    old_token = int(state()["token"])
-    shell("dumpsys", "deviceidle", "unforce")
-    shell("dumpsys", "battery", "reset")
-    adb("reboot")
-    adb("wait-for-device", timeout=180)
-    wait_for(lambda: shell("getprop", "sys.boot_completed") == "1", "reboot completed", 180)
-    shell("input", "keyevent", "KEYCODE_WAKEUP")
-    shell("wm", "dismiss-keyguard")
+    observer = RebootObservation(SERIAL, api)
+    with observer.phase("read-token"):
+        old_token = int(state()["token"])
+    with observer.phase("idle-unforce"):
+        shell("dumpsys", "deviceidle", "unforce")
+    with observer.phase("battery-reset"):
+        shell("dumpsys", "battery", "reset")
+    with observer.phase("reboot"):
+        adb("reboot")
+    with observer.phase("wait-for-device"):
+        adb("wait-for-device", timeout=180)
+    with observer.phase("boot-completed"):
+        wait_for(lambda: shell("getprop", "sys.boot_completed") == "1", "reboot completed", 180)
+    with observer.phase("wake-and-dismiss"):
+        shell("input", "keyevent", "KEYCODE_WAKEUP")
+        shell("wm", "dismiss-keyguard")
     # Do not start Ordinary: BOOT_COMPLETED must restore the future schedule.
-    wait_for(lambda: scheduler("precise", recurring) and int(state()["token"]) > old_token,
-             "boot receiver restored future event", 120)
-    wait_for(alarm_present, "alarm registered after reboot")
-    assert not posted(), "Stale notification replayed after reboot"
-    assert state().get("ledger.v1"), "Delivered occurrence watermark lost on reboot"
+    with observer.phase("receiver-restoration"):
+        wait_for(lambda: scheduler("precise", recurring) and int(state()["token"]) > old_token,
+                 "boot receiver restored future event", 120)
+    with observer.phase("alarm-and-ledger"):
+        wait_for(alarm_present, "alarm registered after reboot")
+        assert not posted(), "Stale notification replayed after reboot"
+        assert state().get("ledger.v1"), "Delivered occurrence watermark lost on reboot"
+    observer.postboot()
     # Simulate a process killed between the durable reservation and notification
     # submission. Also simulate a clock rollback with a previously reserved future
     # local occurrence. This manipulates only the disposable app's debug fixture.

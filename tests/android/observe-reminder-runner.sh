@@ -39,6 +39,19 @@ PY
     else
       echo 'package revision unavailable'
     fi
+    # Local SDK metadata only. This version command does not contact the device.
+    echo 'ADB version and installed package revisions:'
+    timeout -k 0.2s 2s adb version || echo 'ADB version unavailable'
+    if [[ -n "$sdk" ]]; then
+      for package in platform-tools system-images/android-29/default/x86_64 system-images/android-35/default/x86_64; do
+        printf 'package=%s\n' "$package"
+        if [[ -r "$sdk/$package/source.properties" ]]; then
+          grep -E '^Pkg\.(Revision|Desc)=' "$sdk/$package/source.properties" || echo 'revision unavailable'
+        else
+          echo 'revision unavailable or not installed'
+        fi
+      done
+    fi
     echo 'Exact launched build ID and boot duration: see emulator runner stdout.'
     serial="$(timeout 5s adb devices | awk '/^emulator-[0-9]+[[:space:]]+device$/ {print $1}')"
     if [[ "$serial" =~ ^emulator-[0-9]+$ ]]; then
@@ -46,7 +59,7 @@ PY
       # This is the guest boot event elapsed time (milliseconds from guest boot),
       # not the QEMU stdout "Boot completed in" duration. Keep raw data for review.
       echo 'Guest boot status, uptime and boot-progress-enable-screen event:'
-      timeout 5s adb -s "$serial" shell 'echo sys.boot_completed=$(getprop sys.boot_completed); echo ro.build.fingerprint=$(getprop ro.build.fingerprint); echo guest_uptime_seconds; cat /proc/uptime; logcat -b events -d -v brief -s boot_progress_enable_screen:V "*:S"' || echo 'guest boot observation unavailable'
+      timeout 5s adb -s "$serial" shell 'echo sys.boot_completed=$(getprop sys.boot_completed); echo ro.build.fingerprint=$(getprop ro.build.fingerprint); echo guest_boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); echo guest_uptime_seconds; cat /proc/uptime; logcat -b events -d -v brief -s boot_progress_enable_screen:V "*:S"' || echo 'guest boot observation unavailable'
     else
       echo 'Exactly one ready emulator not observed; no guest probe performed'
     fi
