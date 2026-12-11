@@ -97,7 +97,47 @@ public class HomeActivity extends Activity {
     private String directoryPage="";
     private java.time.LocalDate calendarDate=java.time.LocalDate.now();
     private void resetHome(){history.clear();scrollPositions.clear();currentScroll=null;findQuery="";directoryQuery="";directoryPage="";restoring=true;try{showHome();}finally{restoring=false;}}
-    private void render(String name){switch(name){case "Home":showHome();break;case "Phone":phone();break;case "Dial":dial();break;case "Device people":devicePeople();break;case "Messages":messages();break;case "Mail":mail();break;case "Capture":capture();break;case "Add person":newPerson();break;case "Maps":maps();break;case "Notes":notes();break;case "Organiser":organiserHub();break;case "Shopping":shopping();break;case "Reminders":reminders();break;case "Today":today();break;case "Find":find();break;case "Calendar":calendar();break;case "Connectivity":connectivity();break;case "Tools":tools();break;case "Deliveries":deliveries();break;case "Files":files();break;case "Passes":passes();break;case "Settings":relaySettings();break;case "Sound & attention":sensorySettings();break;case "Sound previews":soundPreviews();break;case "Applications":directory(null);break;case "Home layout":homeLayout();break;case "FaceTime":faceTime();break;case "Travel":travel();break;case "Home controls":domestic();break;case "Camera":camera();break;case "Clock":openClock();break;case "Calculator":calculator();break;default:if(name.startsWith("Person "))person(name.substring(7));else if(name.startsWith("Compose ")){String[] a=name.substring(8).split(" ");compose(a[0],MessageStore.Route.valueOf(a[1]));}else if(name.startsWith("Choose "))directory(name.substring(7));else showHome();}}
+    private void render(String name){
+        NavigationRoute route=NavigationRoute.parse(name);
+        switch(route.kind){
+            case HOME: showHome(); break;
+            case PHONE: phone(); break;
+            case DIAL: dial(); break;
+            case DEVICE_PEOPLE: devicePeople(); break;
+            case MESSAGES: messages(); break;
+            case MAIL: mail(); break;
+            case CAPTURE: capture(); break;
+            case ADD_PERSON: newPerson(); break;
+            case MAPS: maps(); break;
+            case NOTES: notes(); break;
+            case ORGANISER: organiserHub(); break;
+            case SHOPPING: shopping(); break;
+            case REMINDERS: reminders(); break;
+            case TODAY: today(); break;
+            case FIND: find(); break;
+            case CALENDAR: calendar(); break;
+            case CONNECTIVITY: connectivity(); break;
+            case TOOLS: tools(); break;
+            case DELIVERIES: deliveries(); break;
+            case FILES: files(); break;
+            case PASSES: passes(); break;
+            case SETTINGS: relaySettings(); break;
+            case SOUND_ATTENTION: sensorySettings(); break;
+            case SOUND_PREVIEWS: soundPreviews(); break;
+            case APPLICATIONS: directory(null); break;
+            case HOME_LAYOUT: homeLayout(); break;
+            case FACETIME: faceTime(); break;
+            case TRAVEL: travel(); break;
+            case HOME_CONTROLS: domestic(); break;
+            case CAMERA: camera(); break;
+            case CLOCK: openClock(); break;
+            case CALCULATOR: calculator(); break;
+            case PERSON: person(route.argument); break;
+            case COMPOSE: compose(route.argument,route.protocol); break;
+            case CHOOSE: directory(route.argument); break;
+            case UNKNOWN: showHome(); break;
+        }
+    }
     private void goBack(){if(history.isEmpty()){resetHome();return;}String target=history.removeLast();restoring=true;try{render(target);}finally{restoring=false;}}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);rememberScroll();Bundle positions=new Bundle();for(Map.Entry<String,Integer> e:scrollPositions.entrySet())positions.putInt(e.getKey(),e.getValue());out.putBundle("scroll",positions);out.putString("page",page);out.putString("exportId",exportId);out.putStringArrayList("history",new ArrayList<>(history));out.putString("mapDraft",mapDraft);out.putString("dialDraft",dialDraft);out.putInt("mapMode",mapMode);out.putString("findQuery",findQuery);out.putString("directoryQuery",directoryQuery);out.putString("directoryPage",directoryPage);out.putString("calendarDate",calendarDate.toString());}
 

@@ -4,6 +4,6 @@ cd "$(dirname "$0")/.."
 src=app/src/main/java/org/relay/home
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-javac --release 17 -d "$out" "$src"/{OrganiserPlan,PhoneDirectory,RelayDesign,DomesticLinks,LocalFind,DayWindow,MessageIndicator,EssentialLinks,AttentionPolicy,MailCapture,MessageStore,ImportStore,OrganiserStore,HomeLayout,CalculatorEngine,ReminderPlan,StopwatchState}.java tests/*.java
-for name in ReminderPlan CalculatorEngine HomeLayout OrganiserPlan PhoneDirectory DesignSystem NativeFoundation EssentialLinks ImportStore OrganiserStore MessageStore MailCapture AttentionPolicy; do java -cp "$out" "org.relay.home.${name}Test"; done
+javac --release 17 -d "$out" "$src"/{OrganiserPlan,PhoneDirectory,RelayDesign,DomesticLinks,LocalFind,DayWindow,MessageIndicator,EssentialLinks,AttentionPolicy,MailCapture,MessageStore,ImportStore,OrganiserStore,HomeLayout,NavigationRoute,CalculatorEngine,ReminderPlan,StopwatchState}.java tests/*.java
+for name in ReminderPlan CalculatorEngine HomeLayout NavigationRoute OrganiserPlan PhoneDirectory DesignSystem NativeFoundation EssentialLinks ImportStore OrganiserStore MessageStore MailCapture AttentionPolicy; do java -cp "$out" "org.relay.home.${name}Test"; done
 java -cp "$out" ParseJava "$src"/*.java
