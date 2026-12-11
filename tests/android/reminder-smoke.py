@@ -425,6 +425,7 @@ try:
         # Derive the next gap and overlap from the host's IANA rules and confirm
         # the device zone and the app's own error/disabled button, not a simulated UI.
         from zoneinfo import ZoneInfo
+        from dst_observation import DstObservation
         old_zone=shell("getprop","persist.sys.timezone")
         assert old_zone, "Original emulator timezone unavailable"
         old_auto=shell("settings","get","global","auto_time_zone")
@@ -463,7 +464,9 @@ try:
                 original_title="DST original "+case
                 draft_title="DST draft "+case
                 draft_body="Keep these details "+case
+                dst_obs=DstObservation(SERIAL,api,case,record_id,original_value,value,mark.isoformat(timespec="seconds"))
                 shell("am","force-stop",PKG)
+                dst_obs.checkpoint("after-force-stop")
                 lines=["schema=1","count=1"]
                 for k,v in {"id":record_id,"kind":"REMINDER","title":original_title,"body":"Original body",
                             "when":original_value,"carrier":"","done":"false"}.items():
@@ -482,14 +485,19 @@ try:
                 ET.SubElement(root,"string",name="ledger.v1").text=record_id+"|"+mark.isoformat(timespec="seconds")
                 ET.SubElement(root,"long",name="token",value="40000")
                 write("shared_prefs/ordinary_reminder_alarm.xml",ET.tostring(root,encoding="unicode"))
+                dst_obs.checkpoint("fixture-written")
                 start()
+                dst_obs.checkpoint("after-start")
                 tap("Organiser",scroll=True)
                 tap("Reminders",scroll=True)
                 tap(original_title,scroll=True)
                 tap("Edit")
                 wait_for(lambda: editor_value(draft_title),"DST "+case+" draft opened")
+                dst_obs.checkpoint("before-save")
                 tap("Save")
-                wait_for(lambda: ui_visible("Earlier alert already reserved"),"DST "+case+" warning opened")
+                dst_obs.checkpoint("after-save-tap")
+                with dst_obs.warning_result():
+                    wait_for(lambda: ui_visible("Earlier alert already reserved"),"DST "+case+" warning opened")
                 warning=ui()
                 error_fragment=("does not exist because the clocks move forward" if case=="gap" else "occurs twice because the clocks move back")
                 assert any(error_fragment in (n.get("text") or "") for n in warning.iter("node")), "Wrong DST explanation for "+case
