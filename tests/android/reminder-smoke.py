@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from smoke_helpers import adb_checked, dump_xml
 from reboot_observation import RebootObservation
+from preboot_observation import PrebootObservation
 
 PKG = "org.relay.home"
 APK = "app/build/outputs/apk/debug/app-debug.apk"
@@ -21,8 +22,11 @@ devices = subprocess.check_output(["adb", "devices"], text=True)
 serials = re.findall(r"^(emulator-\d+)\s+device$", devices, re.M)
 assert len(serials) == 1, "Exactly one running emulator required"
 SERIAL = serials[0]
+preboot_observer = None
 
 def adb(*args, data=None, timeout=60):
+    if preboot_observer is not None and preboot_observer.active:
+        return preboot_observer.call(lambda: adb_checked(SERIAL, *args, timeout=timeout, data=data, capture_stderr=True, strip=True), args)
     return adb_checked(SERIAL, *args, timeout=timeout, data=data, capture_stderr=True, strip=True)
 
 def shell(*args):
@@ -149,36 +153,37 @@ try:
         wait_for(lambda: scheduler("approximate", at), "exact access denied: approximate fallback")
         wait_for(alarm_present, "approximate alarm registered with Android")
         shell("cmd", "appops", "set", PKG, "SCHEDULE_EXACT_ALARM", "allow")
-    # Fresh future fixture, precise scheduling; no live records are touched.
-    at = epoch() + 60
-    recurring = at + 600
-    fixture(at, recurring)
-    start()
-    wait_for(lambda: scheduler("precise", at), "precise alarm selected")
-    wait_for(alarm_present, "precise alarm registered with Android")
-    assert not posted(), "Stale notification appeared before the future trigger"
-    # Check delivery while the app is backgrounded, screen off and idle.
-    shell("input", "keyevent", "KEYCODE_HOME")
-    shell("dumpsys", "battery", "unplug")
-    shell("input", "keyevent", "KEYCODE_SLEEP")
-    # Use the documented dumpsys command, which also works on older AOSP
-    # images. Do not treat command success alone as evidence of deep idle.
-    idle = shell("dumpsys", "deviceidle")
-    (OUT / "deviceidle-before.txt").write_text(idle)
-    # Some emulator system images ship with deep idle disabled. Enable only
-    # the platform test mode, never whitelist Ordinary or exempt its alarms.
-    deep_was_disabled = bool(re.search(r"\bmDeepEnabled=false\b", idle))
-    if deep_was_disabled:
-        print("enable deep idle: "+shell("dumpsys", "deviceidle", "enable", "deep"), flush=True)
-    try:
-        print("force-idle: "+shell("dumpsys", "deviceidle", "force-idle"), flush=True)
-    except subprocess.CalledProcessError as exc:
-        print("force-idle failed: "+str(exc.output), flush=True)
-        raise
-    wait_for(lambda: re.search(r"\bmState=IDLE\b", shell("dumpsys", "deviceidle")), "deep Doze entered", 30)
-    wait_for(posted, "actual local notification posted during Doze", 180)
-    # Scheduler must skip the unselected daily event and advance to opted-in event.
-    wait_for(lambda: scheduler("precise", recurring), "next opted-in recurring occurrence scheduled")
+    with PrebootObservation(SERIAL, api) as preboot_observer:
+        # Fresh future fixture, precise scheduling; no live records are touched.
+        at = epoch() + 60
+        recurring = at + 600
+        fixture(at, recurring)
+        start()
+        wait_for(lambda: scheduler("precise", at), "precise alarm selected")
+        wait_for(alarm_present, "precise alarm registered with Android")
+        assert not posted(), "Stale notification appeared before the future trigger"
+        # Check delivery while the app is backgrounded, screen off and idle.
+        shell("input", "keyevent", "KEYCODE_HOME")
+        shell("dumpsys", "battery", "unplug")
+        shell("input", "keyevent", "KEYCODE_SLEEP")
+        # Use the documented dumpsys command, which also works on older AOSP
+        # images. Do not treat command success alone as evidence of deep idle.
+        idle = shell("dumpsys", "deviceidle")
+        (OUT / "deviceidle-before.txt").write_text(idle)
+        # Some emulator system images ship with deep idle disabled. Enable only
+        # the platform test mode, never whitelist Ordinary or exempt its alarms.
+        deep_was_disabled = bool(re.search(r"\bmDeepEnabled=false\b", idle))
+        if deep_was_disabled:
+            print("enable deep idle: "+shell("dumpsys", "deviceidle", "enable", "deep"), flush=True)
+        try:
+            print("force-idle: "+shell("dumpsys", "deviceidle", "force-idle"), flush=True)
+        except subprocess.CalledProcessError as exc:
+            print("force-idle failed: "+str(exc.output), flush=True)
+            raise
+        wait_for(lambda: re.search(r"\bmState=IDLE\b", shell("dumpsys", "deviceidle")), "deep Doze entered", 30)
+        wait_for(posted, "actual local notification posted during Doze", 180)
+        # Scheduler must skip the unselected daily event and advance to opted-in event.
+        wait_for(lambda: scheduler("precise", recurring), "next opted-in recurring occurrence scheduled")
     observer = RebootObservation(SERIAL, api)
     with observer.phase("read-token"):
         old_token = int(state()["token"])
