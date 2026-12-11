@@ -1,0 +1,35 @@
+name: Reproducible debug build check
+on:
+  push:
+    branches: ['development/0.8.7', 'main']
+    paths: ['tests/quality/reproducible-build.sh', 'tests/quality/compare-apks.py', '.github/workflows/reproducibility.yml']
+  pull_request:
+    branches: ['development/0.8.7', 'main']
+    paths: ['tests/quality/reproducible-build.sh', 'tests/quality/compare-apks.py', '.github/workflows/reproducibility.yml']
+permissions:
+  contents: read
+jobs:
+  two-clean-builds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: bash tests/android/resolve-debug-dependencies.sh
+      - run: bash tests/quality/reproducible-build.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reproducible-debug-build-evidence
+          path: |
+            build/reproducibility/
+            build/reminder-observation/dependency-resolution/
+          if-no-files-found: warn

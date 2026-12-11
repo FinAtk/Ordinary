@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path, PurePosixPath
 
 SHA = re.compile(r"[0-9a-f]{40}")
-RAW = re.compile(rb":([0-7]{6}) ([0-7]{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) ([AMD])")
+RAW = re.compile(rb":([0-7]{6}) ([0-7]{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) ([AM])")
 EXACT = {"README.md", "STATUS.md", "docs/prototypes/ordinary-everyday-prototype.html"}
 
 def allowed(path):
@@ -20,6 +20,7 @@ def allowed(path):
 
 def classify_raw(raw):
     # --no-renames reports both old and new paths as deletion/addition.
+    # Any deletion (including a rename source) requires full validation.
     # Reject mode changes, symlinks, submodules, malformed or empty diffs.
     if not raw or not raw.endswith(b"\0"):
         return "full"
@@ -32,8 +33,7 @@ def classify_raw(raw):
             return "full"
         old, new, _, _, status = match.groups()
         if (old, new) != {b"A": (b"000000", b"100644"),
-                          b"M": (b"100644", b"100644"),
-                          b"D": (b"100644", b"000000")}[status]:
+                          b"M": (b"100644", b"100644")}[status]:
             return "full"
         try:
             if not allowed(name.decode("utf-8", errors="strict")):

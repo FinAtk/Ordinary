@@ -1,15 +1,14 @@
+import os
 import re, subprocess, sys, time, xml.etree.ElementTree as ET
 from pathlib import Path
+from smoke_helpers import adb_checked, dump_xml
 serial, output, stage = sys.argv[1:]
 out = Path(output)
 pkg = "org.relay.home"
 def adb(*args):
-    return subprocess.check_output(["adb", "-s", serial, *args], text=True, timeout=35)
+    return adb_checked(serial, *args, timeout=35)
 def dump():
-    adb("shell", "uiautomator", "dump", "/sdcard/ordinary-smoke.xml")
-    xml = adb("shell", "cat", "/sdcard/ordinary-smoke.xml")
-    (out / (stage+"-last.xml")).write_text(xml)
-    return xml
+    return dump_xml(adb, "/sdcard/ordinary-smoke.xml", out / (stage+"-last.xml"))
 def find(xml, label, clickable=False):
     nodes = ET.fromstring(xml).iter("node")
     return next((n for n in nodes if n.get("package") == pkg
@@ -240,3 +239,54 @@ if stage == "initial":
     scroll_to("Tools","Utilities and settings")
     home()
     print("PASS configurable Home add, reorder, restart persistence, remove and restore",flush=True)
+
+    if os.environ.get("ORDINARY_INFORMATIONAL_HOME")=="1":
+        # HomeActivity characterisation before any decomposition: no permission
+        # grants, contact writes, message sends, calls, or external invitations.
+        # Exercise the same live controls and native Back stack on a clean install.
+        home()
+        click("Phone")
+        wait_for("Dial a number")
+        click("Browse device contacts","Optional read-only access")
+        save("characterise-contacts-ungranted","Allow read-only contact access")
+        assert find(dump(),"Find a contact") is None,"Contacts read UI exposed without permission"
+        adb("shell","input","keyevent","KEYCODE_BACK")
+        save("characterise-contacts-back","Dial a number")
+        home()
+        click("Messages")
+        save("characterise-local-correspondence","New person")
+        click("Join FaceTime call","Invitation link only")
+        save("characterise-facetime-invitation","Open invitation")
+        # Empty invitation is rejected in-place; no browser or Apple service opened.
+        click("Open invitation")
+        wait_for("Open invitation")
+        data=adb("shell","dumpsys","activity","activities")
+        resumed=[l for l in data.splitlines() if "mResumedActivity:" in l or "topResumedActivity=" in l]
+        assert any(pkg+"/" in l for l in resumed),"Empty invitation left Ordinary"
+        adb("shell","input","keyevent","KEYCODE_BACK")
+        save("characterise-facetime-back","New person")
+        home()
+        click("Applications","All launchable apps in this profile")
+        def directory_field():
+            xml,_=wait_for("Find application")
+            root=ET.fromstring(xml)
+            labels=[n for n in root.iter("node") if n.get("package")==pkg and n.get("class")=="android.widget.TextView" and n.get("text")=="Find application"]
+            fields=[n for n in root.iter("node") if n.get("package")==pkg and n.get("class")=="android.widget.EditText" and n.get("enabled")=="true"]
+            assert len(labels)==1 and len(fields)==1,"Expected separate directory label and unique editable field"
+            for node in (labels[0],fields[0]):
+                x1,y1,x2,y2=map(int,re.findall(r"\d+",node.get("bounds")))
+                assert x2>x1 and y2>y1,"Directory label or field not visible"
+            return fields[0]
+        field_node=directory_field()
+        x1,y1,x2,y2=map(int,re.findall(r"\d+",field_node.get("bounds")))
+        assert x2>x1 and y2>y1,"Invalid directory input bounds"
+        adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+        adb("shell","input","text","OrdinaryNoMatchingAppFixtureXYZZY")
+        save("characterise-directory-filter","No matching applications.")
+        home()
+        click("Applications","All launchable apps in this profile")
+        reset_field=directory_field()
+        assert (reset_field.get("text") or "")=="","Home reset did not clear directory search"
+        save("characterise-directory-reset","Find application")
+        home()
+        print("PASS HomeActivity characterisation: denied contacts, invitation-only rejection, native Back and directory reset",flush=True)

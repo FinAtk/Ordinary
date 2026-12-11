@@ -31,17 +31,43 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          path: candidate
           fetch-depth: 0
           persist-credentials: false
-      - name: Test conservative diff classification
-        run: python3 -m unittest discover -s tests/ci -p 'test_reminder_gate.py' -v
-      - name: Classify complete PR diff
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: trusted-base
+          persist-credentials: false
+      - name: Verify trusted base and test its gate
+        working-directory: trusted-base
+        env:
+          TRUSTED_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TRUSTED_SHA"
+          python3 -I -m unittest discover -s tests/ci -p 'test_reminder_gate.py' -v
+          if test -f tests/ci/reminder_summary.py; then
+            test -f tests/ci/test_reminder_summary.py
+            python3 -I -m unittest discover -s tests/ci -p 'test_reminder_summary.py' -v
+          fi
+      - name: Classify complete PR diff using trusted base
         id: classify
+        working-directory: candidate
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 tests/ci/reminder_gate.py
+        run: |
+          set -euo pipefail
+          # Bootstrap from the old trusted base: no docs skip until the
+          # trusted summary implementation has been integrated.
+          if ! test -f ../trusted-base/tests/ci/reminder_summary.py; then
+            echo 'mode=full' >> "$GITHUB_OUTPUT"
+            echo 'Trusted-base bootstrap: full reminder matrix required.' | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            python3 -I ../trusted-base/tests/ci/reminder_gate.py
+          fi
   reminder:
     needs: [classify]
     if: ${{ always() && !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.mode != 'docs-only') }}
@@ -108,19 +134,26 @@ jobs:
     if: ${{ always() }}
     needs: [classify, reminder]
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: trusted-base
+          persist-credentials: false
       - name: Require classified intentional skip or every gating matrix row to succeed
+        working-directory: trusted-base
         env:
+          TRUSTED_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
           CLASSIFY_RESULT: ${{ needs.classify.result }}
           MODE: ${{ needs.classify.outputs.mode }}
           MATRIX_RESULT: ${{ needs.reminder.result }}
         run: |
           set -euo pipefail
-          printf 'Classification: %s (%s); reminder runtime matrix: %s\n' "$MODE" "$CLASSIFY_RESULT" "$MATRIX_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$CLASSIFY_RESULT" = success
-          case "$MODE:$MATRIX_RESULT" in
-            docs-only:skipped)
-              echo 'Intentional documentation-only skip; no emulator validation claimed.' | tee -a "$GITHUB_STEP_SUMMARY" ;;
-            full:success)
-              echo 'Reminder runtime matrix: success' | tee -a "$GITHUB_STEP_SUMMARY" ;;
-            *) echo 'Unexpected classifier or matrix outcome' >&2; exit 1 ;;
-          esac
+          test "$(git rev-parse HEAD)" = "$TRUSTED_SHA"
+          if test -f tests/ci/reminder_summary.py; then
+            python3 -I tests/ci/reminder_summary.py
+          else
+            # Bootstrap only: old trusted base lacks summary helper.
+            # Never accept an intentional skip in this state.
+            test "$CLASSIFY_RESULT:$MODE:$MATRIX_RESULT" = success:full:success
+            echo 'Trusted-base bootstrap: full matrix passed.' | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

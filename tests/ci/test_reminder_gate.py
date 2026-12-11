@@ -15,10 +15,14 @@ class RawTests(unittest.TestCase):
     def test_documentation(self):
         self.assertEqual(classify_raw(row("STATUS.md") + row("docs/new.md", "A", "000000")), "docs-only")
         self.assertEqual(classify_raw(row("docs/old.md", "D", new="000000") +
-                                      row("docs/new.md", "A", "000000")), "docs-only")
+                                      row("docs/new.md", "A", "000000")), "full")
+        self.assertEqual(classify_raw(row("docs/old.md", "D", new="000000")), "full")
     def test_code_mixed_unknown(self):
         for path in ("app/src/main/AndroidManifest.xml", "tests/a.md", ".github/workflows/x.yml",
-                     "codec/src/X.java", "docs/executable.js", "docs/unknown.html", "UNKNOWN.md",
+                     "codec/src/X.java", "codec/src/main/java/org/relay/backup/MergePlanner.java",
+                     "tests/ci/reminder_gate.py", "tests/ci/test_reminder_gate.py",
+                     "tests/ci/reminder_summary.py", "tests/ci/test_reminder_summary.py",
+                     "docs/executable.js", "docs/unknown.html", "UNKNOWN.md",
                      "docs/../README.md", "docs/.hidden.md", "docs/new\nline.md"):
             with self.subTest(path=path):
                 self.assertEqual(classify_raw(row(path)), "full")
