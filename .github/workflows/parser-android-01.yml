@@ -1,0 +1,83 @@
+name: PARSER-ANDROID-01 disposable validation
+on:
+  push:
+    branches: ['parser-android-01']
+    paths: ['tests/parser-android/**', '.github/workflows/parser-android-01.yml']
+permissions:
+  contents: read
+jobs:
+  build-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      ORDINARY_DISPOSABLE_PARSER: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-read-only: true
+      - name: Build exact before and after APKs with disposable signing identity
+        run: bash tests/parser-android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parser-disposable-apks
+          path: |
+            build/parser-android/before.apk
+            build/parser-android/after.apk
+            build/parser-android/probe.apk
+            build/parser-android/*-source.txt
+            build/parser-android/apk-hashes.txt
+            build/parser-android/signers.txt
+          if-no-files-found: error
+          retention-days: 1
+  runtime:
+    needs: build-fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        api: [29, 35]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: parser-disposable-apks
+          path: build/parser-android
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run actual parser, same-key replacement and UI assertions
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ORDINARY_DISPOSABLE_PARSER: '1'
+          EXPECTED_API: ${{ matrix.api }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: default
+          arch: x86_64
+          disable-animations: true
+          script: bash tests/parser-android/run.sh
+      - name: Retain synthetic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parser-evidence-api-${{ matrix.api }}
+          path: |
+            build/parser-android/*.txt
+            build/parser-android/*.png
+          if-no-files-found: warn
+          retention-days: 7
