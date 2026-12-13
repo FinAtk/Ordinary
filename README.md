@@ -46,6 +46,8 @@ A passing SDK build is not proof of platform or hardware behaviour. Follow the [
 
 ## Project documentation
 
+Start with the [documentation index](docs/INDEX.md), [New Usonian philosophy](PHILOSOPHY.md) and [architecture](docs/ARCHITECTURE.md). For design and technical lineage see [acknowledgements](ACKNOWLEDGEMENTS.md), [reference supplement](docs/REFERENCES.md), [source provenance](docs/PROVENANCE.md) and [third-party register](docs/THIRD-PARTY.md). These review records do not supersede the status register or establish release licence clearance.
+
 The maintainer's ordered development priorities supersede the historical roadmap. See [development review](docs/reviews/2026-12-03.md), [roadmap](docs/ROADMAP.md), [design research](docs/DESIGN-RESEARCH.md), [design system](docs/DESIGN-SYSTEM.md), [native foundations](docs/NATIVE-FOUNDATIONS.md), [messaging](docs/MESSAGING.md), [domestic controls](docs/DOMESTIC-CONTROLS.md), and [0.8.5 changes](docs/CHANGES-0.8.5.md). Earlier design records are historical and may not reflect current implementation. See [contributing](CONTRIBUTING.md) and [security](SECURITY.md).
 
 ## Licence and acknowledgements
