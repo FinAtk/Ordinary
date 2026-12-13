@@ -60,6 +60,33 @@ final class MessageStore {
     private static Person find(Properties p,String id){for(Person a:people(p))if(a.id.equals(id))return a;throw new IllegalArgumentException("Person unavailable.");}
     private Properties read()throws IOException{Properties p=new LoadProperties();if(!file.exists()){p.setProperty("schema","1");p.setProperty("count","0");return p;}if(file.length()>MAX_BYTES)throw new IOException("Local correspondence limit exceeded; data retained.");try(InputStream in=new BoundedInput(new FileInputStream(file),MAX_BYTES)){p.load(in);if(!"1".equals(required(p,"schema")))throw new IllegalArgumentException("Unknown format");for(Person a:people(p)){for(Route r:Route.values())draft(p,a.id,r);handoffs(p,a.id);}return p;}catch(RuntimeException e){throw new IOException("Correspondence data could not be read; existing file retained.",e);}}
     private void write(Properties p)throws IOException{if(p.size()>MAX_FIELDS)throw new IOException("Local correspondence field limit reached; previous data retained.");File parent=file.getAbsoluteFile().getParentFile();if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException("Storage unavailable.");File tmp=File.createTempFile("messages-",".tmp",parent);try{try(FileOutputStream out=new FileOutputStream(tmp)){p.store(out,"RELAY correspondence");out.getFD().sync();}if(tmp.length()>MAX_BYTES)throw new IOException("Local correspondence limit reached; previous data retained.");Files.move(tmp.toPath(),file.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(tmp.toPath());}}
+    /** Transient directory summary: retains no draft text, attachment IDs or history. */
+    static final class DirectorySnapshot {
+        private final List<Person> people;
+        private final Map<String,Integer> draftMasks;
+        private DirectorySnapshot(List<Person> people,Map<String,Integer> masks){
+            this.people=Collections.unmodifiableList(new ArrayList<>(people));
+            this.draftMasks=Collections.unmodifiableMap(new HashMap<>(masks));
+        }
+        List<Person> people(){return people;}
+        boolean hasDraft(String id,Route route){
+            Integer mask=draftMasks.get(id);
+            if(mask==null)throw new IllegalArgumentException("Person unavailable.");
+            return (mask&(1<<route.ordinal()))!=0;
+        }
+    }
+    synchronized DirectorySnapshot directorySnapshot()throws IOException{
+        Properties p=read();
+        List<Person> all=people(p);
+        Map<String,Integer> masks=new HashMap<>();
+        for(Person person:all){
+            int mask=0;
+            for(Route route:Route.values())if(!draft(p,person.id,route).empty())mask|=1<<route.ordinal();
+            masks.put(person.id,mask);
+        }
+        all.sort(Comparator.comparing((Person person)->person.name,String.CASE_INSENSITIVE_ORDER).thenComparing(person->person.id));
+        return new DirectorySnapshot(all,masks);
+    }
     synchronized List<Person> list()throws IOException{List<Person> all=people(read());all.sort(Comparator.comparing((Person p)->p.name,String.CASE_INSENSITIVE_ORDER).thenComparing(p->p.id));return all;}
     synchronized Person get(String id)throws IOException{return find(read(),id);}
     synchronized Person add(String name,String number,Route preferred)throws IOException{Properties p=read();List<Person> all=people(p);Person a=new Person(UUID.randomUUID().toString(),name.trim(),phone(number),preferred);validate(a);for(Person b:all)if(b.phone.equals(a.phone))throw new IllegalArgumentException("This number is already saved.");if(all.size()>=MAX_CONTACTS)throw new IOException("Directory limit reached.");String k=base(a.id);p.setProperty("id."+all.size(),a.id);p.setProperty("count",String.valueOf(all.size()+1));p.setProperty(k+"name",a.name);p.setProperty(k+"phone",a.phone);p.setProperty(k+"preferred",a.preferred.name());write(p);return a;}
