@@ -11,6 +11,27 @@ final class MessageStore {
     static Capability capability(Route r) { return r == Route.IMESSAGE ? Capability.DRAFT_ONLY : Capability.EXTERNAL_COMPOSER; }
     static final int MAX_BODY=12000, MAX_CONTACTS=250, MAX_HANDOFFS=30;
     static final long MAX_BYTES=4*1024*1024;
+    // Schema 1 writes at most 2 + 250 * (1 + 3 + 6 + 1 + 30) = 10,252 fields.
+    // Allow additional legacy fields without permitting unbounded table amplification.
+    static final int MAX_FIELDS=16_384;
+    private static final class LoadProperties extends Properties {
+        private boolean loading;
+        @Override public synchronized void load(InputStream in)throws IOException{
+            loading=true;
+            try{super.load(in);}finally{loading=false;}
+        }
+        @Override public synchronized Object put(Object key,Object value){
+            if(loading&&size()>=MAX_FIELDS&&!containsKey(key))throw new IllegalArgumentException("Too many correspondence fields");
+            return super.put(key,value);
+        }
+    }
+    private static String[] handoffFields(String value){
+        int first=value.indexOf(',');
+        if(first<0)throw new IllegalArgumentException("Invalid history");
+        int second=value.indexOf(',',first+1);
+        if(second<0||value.indexOf(',',second+1)>=0)throw new IllegalArgumentException("Invalid history");
+        return new String[]{value.substring(0,first),value.substring(first+1,second),value.substring(second+1)};
+    }
     static final class Person {
         final String id,name,phone; final Route preferred;
         Person(String id,String name,String phone,Route preferred){this.id=id;this.name=name;this.phone=phone;this.preferred=preferred;}
@@ -35,10 +56,10 @@ final class MessageStore {
     private static String required(Properties p,String k){String s=p.getProperty(k);if(s==null)throw new IllegalArgumentException("Missing field");return s;}
     private static List<Person> people(Properties p){int n=Integer.parseInt(required(p,"count"));if(n<0||n>MAX_CONTACTS)throw new IllegalArgumentException("Invalid count");List<Person> all=new ArrayList<>();Set<String> ids=new HashSet<>();Set<String> phones=new HashSet<>();for(int i=0;i<n;i++){String id=required(p,"id."+i),b=base(id);Person x=new Person(id,required(p,b+"name"),required(p,b+"phone"),Route.valueOf(required(p,b+"preferred")));validate(x);if(!ids.add(id)||!phones.add(x.phone))throw new IllegalArgumentException("Duplicate identity");all.add(x);}return all;}
     private static Draft draft(Properties p,String id,Route r){String k=dk(id,r);Draft d=new Draft(p.getProperty(k+"body",""),p.getProperty(k+"attachment",""));validate(d);return d;}
-    private static List<Handoff> handoffs(Properties p,String id){String k=base(id)+"handoff.";int n=Integer.parseInt(p.getProperty(k+"count","0"));if(n<0||n>MAX_HANDOFFS)throw new IllegalArgumentException("Invalid history");List<Handoff> h=new ArrayList<>();for(int i=0;i<n;i++){String[] a=required(p,k+i).split(",",-1);if(a.length!=3||(!a[2].equals("true")&&!a[2].equals("false")))throw new IllegalArgumentException("Invalid history");Route r=Route.valueOf(a[0]);long at=Long.parseLong(a[1]);if(at<0||capability(r)==Capability.DRAFT_ONLY)throw new IllegalArgumentException("Invalid handoff");h.add(new Handoff(r,at,Boolean.parseBoolean(a[2])));}return h;}
+    private static List<Handoff> handoffs(Properties p,String id){String k=base(id)+"handoff.";int n=Integer.parseInt(p.getProperty(k+"count","0"));if(n<0||n>MAX_HANDOFFS)throw new IllegalArgumentException("Invalid history");List<Handoff> h=new ArrayList<>();for(int i=0;i<n;i++){String[] a=handoffFields(required(p,k+i));if(!a[2].equals("true")&&!a[2].equals("false"))throw new IllegalArgumentException("Invalid history");Route r=Route.valueOf(a[0]);long at=Long.parseLong(a[1]);if(at<0||capability(r)==Capability.DRAFT_ONLY)throw new IllegalArgumentException("Invalid handoff");h.add(new Handoff(r,at,Boolean.parseBoolean(a[2])));}return h;}
     private static Person find(Properties p,String id){for(Person a:people(p))if(a.id.equals(id))return a;throw new IllegalArgumentException("Person unavailable.");}
-    private Properties read()throws IOException{Properties p=new Properties();if(!file.exists()){p.setProperty("schema","1");p.setProperty("count","0");return p;}if(file.length()>MAX_BYTES)throw new IOException("Local correspondence limit exceeded; data retained.");try(InputStream in=new BoundedInput(new FileInputStream(file),MAX_BYTES)){p.load(in);if(!"1".equals(required(p,"schema")))throw new IllegalArgumentException("Unknown format");for(Person a:people(p)){for(Route r:Route.values())draft(p,a.id,r);handoffs(p,a.id);}return p;}catch(RuntimeException e){throw new IOException("Correspondence data could not be read; existing file retained.",e);}}
-    private void write(Properties p)throws IOException{File parent=file.getAbsoluteFile().getParentFile();if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException("Storage unavailable.");File tmp=File.createTempFile("messages-",".tmp",parent);try{try(FileOutputStream out=new FileOutputStream(tmp)){p.store(out,"RELAY correspondence");out.getFD().sync();}if(tmp.length()>MAX_BYTES)throw new IOException("Local correspondence limit reached; previous data retained.");Files.move(tmp.toPath(),file.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(tmp.toPath());}}
+    private Properties read()throws IOException{Properties p=new LoadProperties();if(!file.exists()){p.setProperty("schema","1");p.setProperty("count","0");return p;}if(file.length()>MAX_BYTES)throw new IOException("Local correspondence limit exceeded; data retained.");try(InputStream in=new BoundedInput(new FileInputStream(file),MAX_BYTES)){p.load(in);if(!"1".equals(required(p,"schema")))throw new IllegalArgumentException("Unknown format");for(Person a:people(p)){for(Route r:Route.values())draft(p,a.id,r);handoffs(p,a.id);}return p;}catch(RuntimeException e){throw new IOException("Correspondence data could not be read; existing file retained.",e);}}
+    private void write(Properties p)throws IOException{if(p.size()>MAX_FIELDS)throw new IOException("Local correspondence field limit reached; previous data retained.");File parent=file.getAbsoluteFile().getParentFile();if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException("Storage unavailable.");File tmp=File.createTempFile("messages-",".tmp",parent);try{try(FileOutputStream out=new FileOutputStream(tmp)){p.store(out,"RELAY correspondence");out.getFD().sync();}if(tmp.length()>MAX_BYTES)throw new IOException("Local correspondence limit reached; previous data retained.");Files.move(tmp.toPath(),file.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(tmp.toPath());}}
     synchronized List<Person> list()throws IOException{List<Person> all=people(read());all.sort(Comparator.comparing((Person p)->p.name,String.CASE_INSENSITIVE_ORDER).thenComparing(p->p.id));return all;}
     synchronized Person get(String id)throws IOException{return find(read(),id);}
     synchronized Person add(String name,String number,Route preferred)throws IOException{Properties p=read();List<Person> all=people(p);Person a=new Person(UUID.randomUUID().toString(),name.trim(),phone(number),preferred);validate(a);for(Person b:all)if(b.phone.equals(a.phone))throw new IllegalArgumentException("This number is already saved.");if(all.size()>=MAX_CONTACTS)throw new IOException("Directory limit reached.");String k=base(a.id);p.setProperty("id."+all.size(),a.id);p.setProperty("count",String.valueOf(all.size()+1));p.setProperty(k+"name",a.name);p.setProperty(k+"phone",a.phone);p.setProperty(k+"preferred",a.preferred.name());write(p);return a;}
