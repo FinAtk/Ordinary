@@ -6,4 +6,6 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 javac --release 17 -d "$out" "$src"/{OrganiserPlan,PhoneDirectory,RelayDesign,DomesticLinks,LocalFind,DayWindow,MessageIndicator,EssentialLinks,AttentionPolicy,MailCapture,MessageStore,BoundedInput,ImportStore,OrganiserStore,HomeLayout,NavigationRoute,CalculatorEngine,ReminderPlan,StopwatchState}.java tests/*.java
 for name in ReminderPlan CalculatorEngine HomeLayout NavigationRoute OrganiserPlan PhoneDirectory DesignSystem NativeFoundation EssentialLinks ImportStore OrganiserStore MessageStore BoundedInput MailCapture AttentionPolicy; do java -cp "$out" "org.relay.home.${name}Test"; done
+java -Xmx32m -cp "$out" org.relay.home.MessageStoreStructureTest
+java -Xmx32m -cp "$out" org.relay.home.MessageStoreStructureTest history
 java -cp "$out" ParseJava "$src"/*.java
