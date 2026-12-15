@@ -88,7 +88,7 @@ if stage == "initial":
 
     # Verify the current cumulative camera/Home implementation, not merely
     # successful startup. Only synthetic data and an isolated emulator are used.
-    def scroll_to(label, detail=None):
+    def scroll_to(label, detail=None, require_clickable=True):
         # Search from the current viewport, then both directions if needed.
         for direction in (1, -1, 1):
             for _ in range(12):
@@ -103,7 +103,7 @@ if stage == "initial":
                                  and parent is not None
                                  and parent.get("resource-id")=="android:id/select_dialog_listview"
                                  and parent.get("package")==pkg and parent.get("enabled")=="true")
-                    if node.get("package")!=pkg or node.get("enabled")!="true" or (node.get("clickable")!="true" and not native_item):
+                    if node.get("package")!=pkg or node.get("enabled")!="true" or (require_clickable and node.get("clickable")!="true" and not native_item):
                         continue
                     if detail is None:
                         matches=desc==label or desc.startswith(label+", ") or node.get("text")==label or (node.get("class")=="android.widget.Button" and (node.get("text") or "").casefold()==label.casefold())
@@ -111,7 +111,7 @@ if stage == "initial":
                         matches=desc==label+", "+detail
                     if matches:
                         x1,y1,x2,y2=map(int,re.findall(r"\d+",node.get("bounds")))
-                        if x2>x1 and y2-y1>=24:
+                        if x2>x1 and y2-y1>=(24 if require_clickable else 16):
                             return node
                 sc=next((n for n in ET.fromstring(xml).iter("node") if n.get("class")=="android.widget.ScrollView" and n.get("scrollable")=="true"),None)
                 if sc is None: break
@@ -281,17 +281,26 @@ if stage == "initial":
         x1,y1,x2,y2=map(int,re.findall(r"\d+",field_node.get("bounds")))
         assert x2>x1 and y2>y1,"Invalid directory input bounds"
         adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
-        adb("shell","input","text","OrdinaryNoMatchingAppFixtureXYZZY")
+        fixture="OrdinaryNoMatchingAppFixtureXYZZY"
+        adb("shell","input","text",fixture)
+        wait_for(fixture,edit_text=True)
+        # Results may be below the keyboard on a short viewport. Require the actual empty label.
+        scroll_to("No matching applications.",require_clickable=False)
         save("characterise-directory-filter","No matching applications.")
         home()
         click("Applications","Browse applications in this profile")
         reset_field=directory_field()
         assert (reset_field.get("text") or "")=="","Home reset did not clear directory search"
         save("characterise-directory-reset","Find application")
-        save("characterise-directory-default-scope","All applications · search and letter filters apply")
-        click("Change directory view","Include or exclude recessed applications")
-        save("characterise-directory-included","Including recessed apps · search and letter filters apply")
-        click("Change directory view","Include or exclude recessed applications")
-        save("characterise-directory-restored-scope","All applications · search and letter filters apply")
+        scroll_to("All applications · All letters",require_clickable=False)
+        save("characterise-directory-default-scope","All applications · All letters")
+        click("Directory options")
+        click("Include recessed applications")
+        scroll_to("Including recessed apps · All letters",require_clickable=False)
+        save("characterise-directory-included","Including recessed apps · All letters")
+        click("Directory options")
+        click("Exclude recessed applications")
+        scroll_to("All applications · All letters",require_clickable=False)
+        save("characterise-directory-restored-scope","All applications · All letters")
         home()
         print("PASS HomeActivity characterisation: denied contacts, invitation-only rejection, native Back and directory reset",flush=True)

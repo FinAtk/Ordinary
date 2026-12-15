@@ -480,8 +480,10 @@ public class HomeActivity extends Activity {
         if(!nameOfPage.equals(directoryPage)){directoryPage=nameOfPage;directoryQuery="";}
         base(nameOfPage);
         if(slot!=null)action(content,"Use device default",null,()->{prefs.edit().remove("slot."+slot).apply();goBack();});
+        // Keep results immediately after the search field, including with the keyboard visible.
+        LinearLayout controls=column();if(slot==null)content.addView(controls);
         EditText search=field(content,"Find application",directoryQuery,false);search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(160)});
-        LinearLayout controls=column();content.addView(controls);LinearLayout rows=column();content.addView(rows);
+        LinearLayout rows=column();content.addView(rows);
         List<ResolveInfo> apps=getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0);
         apps.sort(new ResolveInfo.DisplayNameComparator(getPackageManager()));
         final String[] initial={""};final boolean[] include={false};
@@ -489,7 +491,7 @@ public class HomeActivity extends Activity {
         Runnable fill=()->{
             rows.removeAllViews();String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);
             Set<String> recessed=slot==null?recessedApps():Collections.emptySet();
-            if(slot==null)scope.setText(include[0]?"Including recessed apps · search and letter filters apply":recessed.isEmpty()?"All applications · search and letter filters apply":"Recessed apps excluded · change directory view to include them");
+            if(slot==null)scope.setText((include[0]?"Including recessed apps":recessed.isEmpty()?"All applications":"Recessed apps excluded")+(initial[0].isEmpty()?" · All letters":" · Letter "+initial[0]));
             for(ResolveInfo a:apps){String p=a.activityInfo.packageName;if(p.equals(getPackageName()))continue;
                 if(!LauncherPresentation.visible(p,recessed,include[0],slot!=null))continue;
                 String name=a.loadLabel(getPackageManager()).toString();if(!LauncherRefinements.inBucket(name,initial[0]))continue;
@@ -501,12 +503,17 @@ public class HomeActivity extends Activity {
             if(rows.getChildCount()==0)label(rows,"No matching applications.",15,MUTED);
         };
         if(slot==null){
-            controls.addView(scope);action(controls,"Change directory view","Include or exclude recessed applications",()->{include[0]=!include[0];fill.run();});
+            controls.addView(scope);
             List<String> labels=new ArrayList<>();for(ResolveInfo a:apps)if(!a.activityInfo.packageName.equals(getPackageName()))labels.add(a.loadLabel(getPackageManager()).toString());
             List<String> letters=new ArrayList<>();letters.add("All");letters.addAll(LauncherRefinements.buckets(labels));
-            TextView selected=text("All letters",14,MUTED);controls.addView(selected);
-            action(controls,"Browse by letter",null,()->new AlertDialog.Builder(this).setTitle("Application names").setItems(letters.toArray(new String[0]),(d,w)->{initial[0]=w==0?"":letters.get(w);selected.setText(w==0?"All letters":"Names beginning with "+initial[0]);fill.run();}).setNegativeButton("Cancel",null).show());
-            action(controls,"Manage recessed applications","Presentation only; not an app lock. Preferences remain until cleared.",()->manageRecessed(apps,fill));
+            action(controls,"Directory options",null,()->{
+                String[] options={include[0]?"Exclude recessed applications":"Include recessed applications","Browse by letter","Manage recessed applications"};
+                new AlertDialog.Builder(this).setTitle("Directory options").setItems(options,(d,w)->{
+                    if(w==0){include[0]=!include[0];fill.run();}
+                    else if(w==1)new AlertDialog.Builder(this).setTitle("Application names").setItems(letters.toArray(new String[0]),(ld,lw)->{initial[0]=lw==0?"":letters.get(lw);fill.run();}).setNegativeButton("Cancel",null).show();
+                    else if(w==2)manageRecessed(apps,fill);
+                }).setNegativeButton("Cancel",null).show();
+            });
         }
         fill.run();search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){directoryQuery=s.toString();fill.run();}public void afterTextChanged(Editable e){}});
     }
