@@ -181,12 +181,40 @@ public class HomeActivity extends Activity {
     private void settings(String action){if(!launch(new Intent(action)))launch(new Intent(Settings.ACTION_SETTINGS));}
     private void showHome(){base("Home");content.addView(RelayUi.datum(this),new LinearLayout.LayoutParams(dp(28),dp(1)));gap(content,11);TextClock date=new TextClock(this);date.setFormat12Hour("EEEE, d MMMM");date.setFormat24Hour("EEEE, d MMMM");date.setTextColor(MUTED);date.setTextSize(15*scale);date.setMinimumHeight(dp(48));RelayUi.action(date,"Date, open calendar");date.setContentDescription(null);date.setOnClickListener(v->calendar());content.addView(date);TextClock clock=new TextClock(this);clock.setFormat12Hour("h:mm a");clock.setFormat24Hour("HH:mm");clock.setTextColor(FG);clock.setTextSize(56*scale);clock.setMaxLines(1);clock.setAutoSizeTextTypeUniformWithConfiguration(24,Math.round(56*scale),1,android.util.TypedValue.COMPLEX_UNIT_SP);clock.setTypeface(Typeface.create("sans-serif-light",Typeface.NORMAL));clock.setFontFeatureSettings("tnum");clock.setLetterSpacing(-.025f);clock.setMinimumHeight(dp(56));RelayUi.action(clock,null);clock.setOnClickListener(v->openClock());content.addView(clock);gap(content,16);
         for(String name:homeShortcuts())homeShortcut(name);
-        gap(content,12);action(content,"Today","Agenda and outstanding items",this::today);action(content,"Find","Search saved information",this::find);action(content,"Applications","All launchable apps in this profile",()->directory(null));action(content,"Tools","Utilities and settings",this::tools);
+        gap(content,12);action(content,"Today","Agenda and outstanding items",this::today);action(content,"Find","Search saved information",this::find);action(content,"Applications","Browse applications in this profile",()->directory(null));action(content,"Tools","Utilities and settings",this::tools);
     }
     private List<String> homeShortcuts(){return HomeLayout.decode(prefs.getString("home.layout",null),prefs.getBoolean("camera.shortcut",false),prefs.getBoolean("domestic.shortcut",false));}
     private void saveHome(List<String> items){prefs.edit().putString("home.layout",HomeLayout.encode(items)).apply();}
     private void toggleHome(String name){List<String> items=homeShortcuts();if(items.contains(name))items.remove(name);else if(HomeLayout.ALLOWED.contains(name))items.add(name);saveHome(items);}
-    private void homeShortcut(String name){switch(name){case "Messages":messageHomeRow();break;case "Wallet":action(content,name,null,this::passes);break;case "Camera":action(content,name,null,this::openCamera);break;case "Clock":action(content,name,null,this::openClock);break;case "Gallery":action(content,name,null,()->open("Gallery",()->chooseApp("Gallery")));break;case "Calculator":action(content,name,null,this::calculator);break;default:action(content,name,null,()->render(name));}}
+    private void homeShortcut(String name){
+        if(!LauncherPresentation.secondary(name).isEmpty()){
+            LinearLayout pair=new LinearLayout(this);pair.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout primary=column();pair.addView(primary,new LinearLayout.LayoutParams(0,-2,1));
+            action(primary,name,null,()->render(name));
+            TextView more=text("More",14,MUTED);more.setGravity(Gravity.CENTER);more.setPadding(dp(8),0,dp(8),0);
+            more.setMinimumWidth(dp(52));RelayUi.action(more,"More "+name+" actions");
+            more.setOnClickListener(v->secondaryActions(name));pair.addView(more,new LinearLayout.LayoutParams(-2,-2));
+            content.addView(pair,new LinearLayout.LayoutParams(-1,-2));return;
+        }
+        switch(name){case "Messages":messageHomeRow();break;case "Wallet":action(content,name,null,this::passes);break;case "Camera":action(content,name,null,this::openCamera);break;case "Clock":action(content,name,null,this::openClock);break;case "Gallery":action(content,name,null,()->open("Gallery",()->chooseApp("Gallery")));break;case "Calculator":action(content,name,null,this::calculator);break;default:action(content,name,null,()->render(name));}}
+    private void secondaryActions(String name){
+        List<LauncherPresentation.Secondary> choices=LauncherPresentation.secondary(name);
+        if(choices.isEmpty())return;
+        String[] labels=new String[choices.size()];for(int i=0;i<labels.length;i++)labels[i]=choices.get(i).label;
+        new AlertDialog.Builder(this).setTitle(name).setItems(labels,(d,w)->{
+            switch(choices.get(w)){
+                case DIAL: dial();break;
+                case DEVICE_PEOPLE: phone();pickCallContact();break;
+                case NATIVE_PHONE: nativePhone();break;
+                case CAPTURE: capture();break;
+                case REMINDERS: reminders();break;
+                case SHOPPING: shopping();break;
+                case MAPS: maps();break;
+                case PASSES: passes();break;
+                case RIDE: open("Uber",null,"com.ubercab");break;
+            }
+        }).setNegativeButton("Cancel",null).show();
+    }
     private void homeLayout(){base("Home layout");label(content,"Choose and order your shortcuts. Today, Find, Applications and Tools always remain available.",15,MUTED);List<String> items=homeShortcuts();label(content,"On Home",17,MUTED);for(int i=0;i<items.size();i++){String name=items.get(i);final int index=i;action(content,name,"Position "+(i+1),()->{List<String> options=new ArrayList<>();if(index>0)options.add("Move up");if(index<items.size()-1)options.add("Move down");options.add("Remove from Home");new AlertDialog.Builder(this).setTitle(name).setItems(options.toArray(new String[0]),(d,w)->{String choice=options.get(w);List<String> current=homeShortcuts();if(choice.equals("Remove from Home"))current.remove(name);else HomeLayout.move(current,name,choice.equals("Move up")?-1:1);saveHome(current);homeLayout();}).setNegativeButton("Cancel",null).show();});}if(items.isEmpty())label(content,"No additional shortcuts.",14,MUTED);label(content,"Available shortcuts",17,MUTED);for(String name:HomeLayout.ALLOWED)if(!items.contains(name))action(content,name,"Add to Home",()->{toggleHome(name);homeLayout();});action(content,"Restore default layout",null,()->new AlertDialog.Builder(this).setTitle("Restore default home?").setMessage("Only shortcut order and visibility will change. Your data and app assignments remain.").setNegativeButton("Cancel",null).setPositiveButton("Restore",(d,w)->{saveHome(HomeLayout.defaults(false,false));homeLayout();}).show());}
     private void mail(){base("Mail");
         action(content,"Inbox",null,()->open("Mail",()->chooseApp("Mail"),"net.thunderbird.android","com.fsck.k9","com.google.android.gm"));
@@ -269,25 +297,69 @@ public class HomeActivity extends Activity {
         label(area,"Reading device calendar…",13,MUTED);
         providerWorker.execute(()->{try{List<DeviceAgenda.Entry> external=DeviceAgenda.read(this,day);runOnUiThread(()->{if(isDestroyed()||!area.isAttachedToWindow()||!page.equals(screen))return;if(calendarGranted()&&prefs.getBoolean("device_agenda",false))renderAgenda(area,local,external,day);else{renderAgenda(area,local,Collections.emptyList(),day);label(area,"Device calendar access unavailable.",13,MUTED);}});}catch(Exception e){runOnUiThread(()->{if(!isDestroyed()&&area.isAttachedToWindow()&&page.equals(screen)){renderAgenda(area,local,Collections.emptyList(),day);label(area,"Device calendar unavailable. Showing local records only.",14,MUTED);}});}});}
     private record AgendaRow(long time,boolean allDay,String title,String detail,Runnable open) {}
-    private void today(){base("Today");List<OrganiserStore.Entry> all=entries();if(all==null)return;
-        java.time.LocalDate date=java.time.LocalDate.now();DayWindow day=new DayWindow(date,java.time.ZoneId.systemDefault());
+    private void today(){
+        base("Today");List<OrganiserStore.Entry> all=entries();if(all==null)return;
+        java.time.ZoneId zone=java.time.ZoneId.systemDefault();java.time.Instant now=java.time.Instant.now();
+        java.time.LocalDate date=now.atZone(zone).toLocalDate();DayWindow day=new DayWindow(date,zone);
+        List<OrganiserStore.Entry> earlier=new ArrayList<>(),agendaEntries=new ArrayList<>();
+        for(OrganiserStore.Entry e:all){
+            if(e.kind==OrganiserStore.Kind.REMINDER&&!e.done&&EverydayProjection.earlierReminder(java.time.LocalDateTime.parse(e.when),now,zone))earlier.add(e);
+            else agendaEntries.add(e);
+        }
+        earlier.sort(Comparator.comparing(e->java.time.LocalDateTime.parse(e.when)));
         label(content,date.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM",Locale.getDefault())),17,MUTED);
+        if(!earlier.isEmpty()){
+            label(content,"Earlier scheduled reminders",17,FG);
+            for(OrganiserStore.Entry e:earlier)action(content,e.title,dateLabel(e.when)+" · Still open",()->entryActions(e));
+            label(content,"Open records only; notification delivery is not inferred.",13,MUTED);
+        }
         label(content,"Agenda",17,MUTED);LinearLayout agenda=column();content.addView(agenda);
-        loadAgenda(agenda,localAgenda(all,day,true),day,"Today");
+        loadAgenda(agenda,localAgenda(agendaEntries,day,true),day,"Today");
         if(!prefs.getBoolean("device_agenda",false)||!calendarGranted())action(content,"Include device calendar","Optional, read only",this::calendarAccess);
-        action(content,"Calendar",null,this::calendar);List<OrganiserStore.Entry> overdue=OrganiserPlan.overdue(all,date);if(!overdue.isEmpty()){label(content,"Earlier reminders",17,MUTED);for(OrganiserStore.Entry e:overdue)action(content,e.title,dateLabel(e.when),()->entryActions(e));}action(content,"Reminders",null,this::reminders);gap(content,12);label(content,"Whenever convenient",17,MUTED);boolean tasks=false;for(OrganiserStore.Entry e:all)if(e.kind==OrganiserStore.Kind.TASK&&!e.done){tasks=true;action(content,e.title,"Checklist",()->entryActions(e));}if(!tasks)label(content,"Nothing outstanding.",15,MUTED);
-        action(content,"Notes and checklist",null,this::notes);long shoppingCount=all.stream().filter(e->e.kind==OrganiserStore.Kind.SHOPPING&&!e.done).count();action(content,"Shopping",shoppingCount==0?"Nothing outstanding":shoppingCount+" outstanding",this::shopping);label(content,"Deliveries",17,MUTED);for(OrganiserStore.Entry e:all)if(e.kind==OrganiserStore.Kind.PARCEL&&!e.done)action(content,e.title,"Saved tracking reference · status not checked",()->entryActions(e));action(content,"Deliveries",null,this::deliveries);
-        label(content,"Local and device calendar entries are shown separately by source. Copies added to both may appear twice. Local reminders do not schedule alerts. No live parcel or mail fetch.",13,MUTED);
+        action(content,"Calendar",null,this::calendar);action(content,"Reminders",ReminderAlerts.status(this),this::reminders);
+        gap(content,12);action(content,"Capture something","Keep text or review it as a reminder or list item",this::capture);
+        label(content,"Whenever convenient",17,MUTED);boolean tasks=false;
+        for(OrganiserStore.Entry e:all)if(e.kind==OrganiserStore.Kind.TASK&&!e.done){tasks=true;action(content,e.title,"Checklist",()->entryActions(e));}
+        if(!tasks)label(content,"No open checklist items.",15,MUTED);
+        action(content,"Notes and checklist",null,this::notes);
+        long shoppingCount=all.stream().filter(e->e.kind==OrganiserStore.Kind.SHOPPING&&!e.done).count();
+        action(content,"Shopping",shoppingCount==0?"Nothing outstanding":shoppingCount+" outstanding",this::shopping);
+        boolean waiting=false;
+        for(OrganiserStore.Entry e:all)if(e.kind==OrganiserStore.Kind.PARCEL&&!e.done){if(!waiting)label(content,"Waiting for deliveries",17,MUTED);waiting=true;action(content,e.title,"Saved tracking reference · status not checked",()->entryActions(e));}
+        action(content,"Deliveries",null,this::deliveries);
+        label(content,"Local and device calendar entries are shown separately by source. Copies added to both may appear twice. Local reminder alerts are optional. No live parcel or mail fetch.",13,MUTED);
     }
     private void renderAgenda(LinearLayout area,List<AgendaRow> local,List<DeviceAgenda.Entry> device,DayWindow day){area.removeAllViews();List<AgendaRow> rows=new ArrayList<>(local);for(DeviceAgenda.Entry e:device){String time=e.allDay()?"All day":(e.begin()<day.start(false)?"Continues from earlier":java.time.Instant.ofEpochMilli(e.begin()).atZone(day.zone()).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")));rows.add(new AgendaRow(e.begin(),e.allDay(),e.title(),time+" · "+e.calendar(),()->{if(calendarGranted()&&prefs.getBoolean("device_agenda",false))openDeviceEvent(e.id(),e.begin(),e.end());else render(page); }));}rows.sort(Comparator.comparing((AgendaRow r)->!r.allDay()).thenComparingLong(AgendaRow::time).thenComparing(AgendaRow::title));if(rows.isEmpty())label(area,"No events currently shown.",15,MUTED);for(AgendaRow r:rows)action(area,r.title(),r.detail(),r.open());}
-    private void find(){base("Find");EditText input=field(content,"Find saved information",findQuery,false);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(160)});label(content,"People, notes, appointments, lists, deliveries, files and essential tools. Search stays on this device.",14,MUTED);LinearLayout results=column();content.addView(results);label(results,"Preparing local sources…",14,MUTED);migrateOrganiser();
+    private String readSearchAlias(String tool){
+        try{return LauncherRefinements.storedAlias(prefs.getString("find.alias."+tool,""));}
+        catch(ClassCastException invalid){return "";}
+    }
+    private void chooseSearchAlias(){
+        String[] tools=LauncherRefinements.TOOLS.toArray(new String[0]);
+        new AlertDialog.Builder(this).setTitle("Search vocabulary").setItems(tools,(d,w)->{
+            String tool=tools[w], key="find.alias."+tool;
+            LinearLayout form=column();form.setPadding(dp(20),dp(8),dp(20),dp(8));
+            EditText alias=field(form,"Your search words",readSearchAlias(tool),false);
+            alias.setFilters(new InputFilter[]{new InputFilter.LengthFilter(LauncherRefinements.MAX_ALIAS)});
+            label(form,"This changes search only. The function and provider keep their original names. Leave empty to remove your words.",13,MUTED);
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tool).setView(form).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
+            dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
+                try{String value=LauncherRefinements.cleanAlias(alias.getText().toString());
+                    SharedPreferences.Editor edit=prefs.edit();if(value.isEmpty())edit.remove(key);else edit.putString(key,value);
+                    if(!edit.commit()){alias.setError("Could not save search words. Try again.");return;}
+                    dialog.dismiss();find();
+                }catch(IllegalArgumentException ex){alias.setError(ex.getMessage());}
+            }));dialog.show();
+        }).setNegativeButton("Cancel",null).show();
+    }
+    private void find(){base("Find");EditText input=field(content,"Find saved information or an action",findQuery,false);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(160)});label(content,"People, notes, appointments, lists, deliveries, files and essential tools. Search stays on this device.",14,MUTED);action(content,"Search vocabulary","Optional personal search words",this::chooseSearchAlias);LinearLayout results=column();content.addView(results);label(results,"Preparing local sources…",14,MUTED);migrateOrganiser();
         final List<LocalFind.Item> index=new ArrayList<>();final List<String> unavailable=new ArrayList<>();final boolean[] ready={false};
         Runnable fill=()->{results.removeAllViews();if(!ready[0]){label(results,"Preparing local sources…",14,MUTED);return;}String q=input.getText().toString();List<LocalFind.Item> matches=LocalFind.find(index,q);if(q.trim().isEmpty())label(results,"Enter a name or keyword.",15,MUTED);else if(matches.isEmpty())label(results,"Nothing found in the available local sources.",15,MUTED);else for(LocalFind.Item i:matches)action(results,i.title(),i.kind()+" · "+i.detail(),()->openFind(i));if(matches.size()==30)label(results,"Showing up to 30 results. Refine your search if needed.",13,MUTED);if(!unavailable.isEmpty())label(results,"Unavailable sources: "+String.join(", ",unavailable),13,MUTED);};
         input.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){findQuery=s.toString();fill.run();}public void afterTextChanged(Editable e){}});
         providerWorker.execute(()->{List<LocalFind.Item> built=new ArrayList<>();List<String> missing=new ArrayList<>();try{for(OrganiserStore.Entry e:organiser().list())built.add(new LocalFind.Item(e.kind.name(),e.id,e.title,OrganiserPlan.timed(e.kind)?timedDetail(e):e.kind==OrganiserStore.Kind.PARCEL?carrierName(e.carrier):e.done?"Completed":"Saved locally",e.kind==OrganiserStore.Kind.NOTE?e.body:e.kind==OrganiserStore.Kind.PARCEL?e.body:""));}catch(Exception e){missing.add("Organiser");}
             try{for(MessageStore.Person p:messageStore().list())built.add(new LocalFind.Item("People",p.id,p.name,"Saved contact",p.phone));}catch(Exception e){missing.add("People");}
             try{for(ImportStore.Entry e:ImportSession.store(this).list(null))built.add(new LocalFind.Item(e.kind.equals("passes")?"Pass":"File",e.id,e.name,"Saved locally",e.mime));}catch(Exception e){missing.add("Files");}
-            for(String tool:new String[]{"Phone","Messages","Mail","Travel","Wallet","Organiser","Notes","Shopping","Reminders","Today","Calendar","Deliveries","Connectivity","Files","Settings","Tools","Clock / alarm","Weather","Up banking","Uber","Digital driver licence","QR scanner","Authenticator","Work roster","Home controls","Camera","Applications","Gallery","Calculator","Home layout"})built.add(new LocalFind.Item("Tool",tool,tool,"Essential function",tool.equals("Home controls")?DomesticLinks.keywords():""));
+            for(String tool:LauncherRefinements.TOOLS){String words=LauncherRefinements.keywords(tool,readSearchAlias(tool));if(tool.equals("Home controls"))words+=" "+DomesticLinks.keywords();built.add(new LocalFind.Item("Tool",tool,tool,"Essential function",words));}
             runOnUiThread(()->{if(results.isAttachedToWindow()&&page.equals("Find")){index.addAll(built);unavailable.addAll(missing);ready[0]=true;fill.run();}});
         });
     }
@@ -372,7 +444,72 @@ public class HomeActivity extends Activity {
     @Override protected void onActivityResult(int r,int result,Intent data){super.onActivityResult(r,result,data);if(r==PICK_CALL_CONTACT){if(result==RESULT_OK&&data!=null)acceptCallContact(data.getData());return;}if(r==PICK_CONTACT){if(result==RESULT_OK&&data!=null)acceptContact(data.getData());return;}if(r==RESTORE_ORGANISER){if(result==RESULT_OK&&data!=null&&data.getData()!=null)reviewOrganiserBackup(data.getData());return;}if(r==EXPORT_ORGANISER){if(result==RESULT_OK&&data!=null&&data.getData()!=null)writeOrganiser(data.getData());return;}if(r==EXPORT_FILE){if(result==RESULT_OK&&data!=null&&data.getData()!=null)exportCopy(data.getData());return;}if((r==IMPORT_FILES||r==IMPORT_PASSES)&&result==RESULT_OK&&data!=null){LinkedHashSet<Uri> uris=new LinkedHashSet<>();if(data.getClipData()!=null){for(int j=0;j<data.getClipData().getItemCount();j++){Uri u=data.getClipData().getItemAt(j).getUri();if(u!=null&&"content".equals(u.getScheme()))uris.add(u);}}if(data.getData()!=null&&"content".equals(data.getData().getScheme()))uris.add(data.getData());ExportSession.result="";if(ImportSession.start(this,new ArrayList<>(uris),r==IMPORT_PASSES?"passes":"files")){wasImporting=true;refreshLibrary();}else toast("No files selected or a transfer is already running.");return;}if(r==PICK_FILE&&result==RESULT_OK&&data!=null&&data.getData()!=null){Uri u=data.getData();try{if((data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0){toast("Provider did not grant read access");return;}getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException e){toast("Provider did not grant durable access");return;}JSONArray list=readFiles();for(int j=0;j<list.length();j++){JSONObject o=list.optJSONObject(j);if(o!=null&&u.toString().equals(o.optString("uri"))){files();return;}}try{list.put(new JSONObject().put("uri",u.toString()).put("name",filename(u)));prefs.edit().putString("files",list.toString()).apply();}catch(JSONException ignored){}files();}}
     private void fileActions(Uri u,String name){new AlertDialog.Builder(this).setTitle(name).setItems(new String[]{"Open","Share","Forget link"},(d,w)->{if(w==2){JSONArray old=readFiles(),next=new JSONArray();for(int j=0;j<old.length();j++){JSONObject o=old.optJSONObject(j);if(o!=null&&!u.toString().equals(o.optString("uri")))next.put(o);}prefs.edit().putString("files",next.toString()).apply();try{getContentResolver().releasePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}files();return;}try{String mime=getContentResolver().getType(u);if(mime==null)mime="application/octet-stream";Intent i=w==0?new Intent(Intent.ACTION_VIEW).setDataAndType(u,mime):new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM,u);i.setClipData(ClipData.newRawUri(name,u));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);if(!launch(Intent.createChooser(i,w==0?"Open with":"Share with")))toast("No compatible application");}catch(Exception e){toast("File unavailable; reconnect storage or select it again");}}).show();}
     private void chooseApp(String slot){directory(slot);}
-    private void directory(String slot){String nameOfPage=slot==null?"Applications":"Choose "+slot;if(!nameOfPage.equals(directoryPage)){directoryPage=nameOfPage;directoryQuery="";}base(nameOfPage);if(slot!=null)action(content,"Use device default",null,()->{prefs.edit().remove("slot."+slot).apply();goBack();});EditText search=field(content,"Find application",directoryQuery,false);search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(160)});LinearLayout rows=column();content.addView(rows);List<ResolveInfo> apps=getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0);apps.sort(new ResolveInfo.DisplayNameComparator(getPackageManager()));Runnable fill=()->{rows.removeAllViews();String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);for(ResolveInfo a:apps){String p=a.activityInfo.packageName;if(p.equals(getPackageName()))continue;String name=a.loadLabel(getPackageManager()).toString();if(!name.toLowerCase(Locale.ROOT).contains(q)&&!p.toLowerCase(Locale.ROOT).contains(q))continue;action(rows,name,slot!=null&&p.equals(prefs.getString("slot."+slot,""))?"Current shortcut · "+p:p,()->{if(slot!=null){prefs.edit().putString("slot."+slot,p).apply();goBack();toast(slot+" shortcut saved");}else if(!launch(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(new ComponentName(p,a.activityInfo.name))))toast("Application unavailable. Check whether it is still installed.");});}if(rows.getChildCount()==0)label(rows,"No matching applications.",15,MUTED);};fill.run();search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){directoryQuery=s.toString();fill.run();}public void afterTextChanged(Editable e){}});}
+    private static final String RECESSED_APPS="directory.recessed.v1";
+    private Set<String> recessedApps(){
+        try{return LauncherPresentation.read(prefs.getStringSet(RECESSED_APPS,Collections.emptySet()));}
+        catch(ClassCastException invalid){return Collections.emptySet();}
+    }
+    private void manageRecessed(List<ResolveInfo> apps,Runnable refreshed){
+        // Use the existing personal-profile directory only. Package identity is shown alongside the label.
+        Map<String,String> visible=new LinkedHashMap<>();
+        for(ResolveInfo a:apps){String p=a.activityInfo.packageName;
+            if(!p.equals(getPackageName())&&LauncherPresentation.validPackage(p))visible.putIfAbsent(p,a.loadLabel(getPackageManager()).toString());}
+        List<String> ids=new ArrayList<>(visible.keySet());String[] names=new String[ids.size()];boolean[] checked=new boolean[ids.size()];
+        Set<String> staged=new LinkedHashSet<>(recessedApps());
+        for(int i=0;i<ids.size();i++){String p=ids.get(i);names[i]=visible.get(p)+"\n"+p;checked[i]=staged.contains(p);}
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Recess applications (presentation only)")
+            .setMultiChoiceItems(names,checked,(d,w,on)->{
+                String p=ids.get(w);
+                if(on){if(staged.size()>=LauncherPresentation.MAX_RECESSED&&!staged.contains(p)){
+                    ((AlertDialog)d).getListView().setItemChecked(w,false);((AlertDialog)d).setTitle("Maximum 128 recessed applications");return;}
+                    staged.add(p);
+                }else staged.remove(p);
+            }).setNegativeButton("Cancel",null).setNeutralButton("Clear all",null).setPositiveButton("Save",null).create();
+        dialog.setOnShowListener(v->{
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(b->{staged.clear();for(int i=0;i<ids.size();i++)dialog.getListView().setItemChecked(i,false);dialog.setTitle("Selection cleared — save to apply");});
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
+                try{Set<String> saved=LauncherPresentation.checked(staged);
+                    if(!prefs.edit().putStringSet(RECESSED_APPS,new HashSet<>(saved)).commit()){dialog.setTitle("Could not save — try again");return;}
+                    dialog.dismiss();refreshed.run();
+                }catch(IllegalArgumentException invalid){dialog.setTitle(invalid.getMessage());}
+            });
+        });dialog.show();
+    }
+    private void directory(String slot){
+        String nameOfPage=slot==null?"Applications":"Choose "+slot;
+        if(!nameOfPage.equals(directoryPage)){directoryPage=nameOfPage;directoryQuery="";}
+        base(nameOfPage);
+        if(slot!=null)action(content,"Use device default",null,()->{prefs.edit().remove("slot."+slot).apply();goBack();});
+        EditText search=field(content,"Find application",directoryQuery,false);search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(160)});
+        LinearLayout controls=column();content.addView(controls);LinearLayout rows=column();content.addView(rows);
+        List<ResolveInfo> apps=getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0);
+        apps.sort(new ResolveInfo.DisplayNameComparator(getPackageManager()));
+        final String[] initial={""};final boolean[] include={false};
+        TextView scope=text("",14,MUTED);
+        Runnable fill=()->{
+            rows.removeAllViews();String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);
+            Set<String> recessed=slot==null?recessedApps():Collections.emptySet();
+            if(slot==null)scope.setText(include[0]?"Including recessed apps · search and letter filters apply":recessed.isEmpty()?"All applications · search and letter filters apply":"Recessed apps excluded · change directory view to include them");
+            for(ResolveInfo a:apps){String p=a.activityInfo.packageName;if(p.equals(getPackageName()))continue;
+                if(!LauncherPresentation.visible(p,recessed,include[0],slot!=null))continue;
+                String name=a.loadLabel(getPackageManager()).toString();if(!LauncherRefinements.inBucket(name,initial[0]))continue;
+                if(!name.toLowerCase(Locale.ROOT).contains(q)&&!p.toLowerCase(Locale.ROOT).contains(q))continue;
+                String detail=slot!=null&&p.equals(prefs.getString("slot."+slot,""))?"Current shortcut · "+p:recessed.contains(p)?"Recessed · "+p:p;
+                action(rows,name,detail,()->{if(slot!=null){prefs.edit().putString("slot."+slot,p).apply();goBack();toast(slot+" shortcut saved");}
+                    else if(!launch(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(new ComponentName(p,a.activityInfo.name))))toast("Application unavailable. Check whether it is still installed.");});
+            }
+            if(rows.getChildCount()==0)label(rows,"No matching applications.",15,MUTED);
+        };
+        if(slot==null){
+            controls.addView(scope);action(controls,"Change directory view","Include or exclude recessed applications",()->{include[0]=!include[0];fill.run();});
+            List<String> labels=new ArrayList<>();for(ResolveInfo a:apps)if(!a.activityInfo.packageName.equals(getPackageName()))labels.add(a.loadLabel(getPackageManager()).toString());
+            List<String> letters=new ArrayList<>();letters.add("All");letters.addAll(LauncherRefinements.buckets(labels));
+            TextView selected=text("All letters",14,MUTED);controls.addView(selected);
+            action(controls,"Browse by letter",null,()->new AlertDialog.Builder(this).setTitle("Application names").setItems(letters.toArray(new String[0]),(d,w)->{initial[0]=w==0?"":letters.get(w);selected.setText(w==0?"All letters":"Names beginning with "+initial[0]);fill.run();}).setNegativeButton("Cancel",null).show());
+            action(controls,"Manage recessed applications","Presentation only; not an app lock. Preferences remain until cleared.",()->manageRecessed(apps,fill));
+        }
+        fill.run();search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){directoryQuery=s.toString();fill.run();}public void afterTextChanged(Editable e){}});
+    }
     private void relaySettings(){base("Settings");action(content,"Set default home",null,()->{if(Build.VERSION.SDK_INT>=29){RoleManager r=getSystemService(RoleManager.class);if(r!=null&&r.isRoleAvailable(RoleManager.ROLE_HOME)&&!r.isRoleHeld(RoleManager.ROLE_HOME)){try{startActivityForResult(r.createRequestRoleIntent(RoleManager.ROLE_HOME),HOME_ROLE);return;}catch(Exception ignored){}}}settings(Settings.ACTION_HOME_SETTINGS);});action(content,"Change / restore home app",null,()->settings(Settings.ACTION_HOME_SETTINGS));action(content,"Text size",prefs.getBoolean("large",false)?"Large":"Standard",()->{boolean b=!prefs.getBoolean("large",false);prefs.edit().putBoolean("large",b).apply();scale=b?1.15f:1;relaySettings();});for(String name:new String[]{"Messages","Mail","Maps","Wallet","Banking","Browser","Authenticator","Licence","Uber","Roster","QR scanner","Weather","Camera","Gallery","Calculator"})action(content,"Assign "+name,null,()->chooseApp(name));action(content,"Home layout","Choose and reorder shortcuts",this::homeLayout);action(content,"Surface texture",prefs.getBoolean("material.texture",true)?"Fine grain":"Plain",()->{prefs.edit().putBoolean("material.texture",!prefs.getBoolean("material.texture",true)).apply();relaySettings();});action(content,"Sound & attention","Profiles and optional sound previews",this::sensorySettings);action(content,"Device calendar in Today & Calendar",prefs.getBoolean("device_agenda",false)&&calendarGranted()?"Enabled · read only":"Off",this::calendarAccess);action(content,"Message notification dot",prefs.getBoolean("message_indicator",false)?"Enabled if Android access is granted":"Off",()->new AlertDialog.Builder(this).setTitle("Message notification dot").setMessage("Android notification access can expose all notifications. Ordinary only checks active message categories and app identifiers; it does not read message text, store history, dismiss or silence notifications. You can revoke access in Android settings.").setNegativeButton("Turn off",(d,w)->{prefs.edit().putBoolean("message_indicator",false).apply();MessageObserver.refreshIfConnected();relaySettings();}).setNeutralButton("Cancel",null).setPositiveButton("Enable / manage access",(d,w)->{prefs.edit().putBoolean("message_indicator",true).apply();settings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);relaySettings();}).show());action(content,"Export organiser data","Notes, lists, calendar, reminders and deliveries · JSON",this::exportOrganiser);action(content,"Restore organiser data","Add missing entries from a Ordinary backup",this::pickOrganiserBackup);action(content,"Notification settings","Choose Notifications in Android settings",()->settings(Settings.ACTION_SETTINGS));action(content,"Android settings",null,()->settings(Settings.ACTION_SETTINGS));label(content,"Ordinary 0.8.7-dev / No Internet permission / Optional system-bound notification observer",13,MUTED);}
     private final Handler draftHandler=new Handler(Looper.getMainLooper());
     private final Map<String,MessageStore.Draft> pendingDrafts=new LinkedHashMap<>();
@@ -401,7 +538,42 @@ public class HomeActivity extends Activity {
         action(content,"Manage contact permission",null,()->launch(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.fromParts("package",getPackageName(),null))));
         providerWorker.execute(()->{try{DevicePeople.Snapshot snapshot=DevicePeople.read(this);runOnUiThread(()->{if(isDestroyed()||isFinishing()||content!=target||!contactsGranted())return;Runnable fill=()->{rows.removeAllViews();List<PhoneDirectory.Number> matches=PhoneDirectory.results(snapshot.numbers,search.getText().toString());if(snapshot.limited)label(rows,"First 2,000 phone entries loaded. Use Android Contacts for the complete directory.",13,MUTED);if(matches.isEmpty())label(rows,"No matching numbers.",15,MUTED);for(PhoneDirectory.Number n:matches)action(rows,n.name,n.number,()->{if(!contactsGranted()){devicePeople();return;}dialDraft=n.number;dial();});if(matches.size()==PhoneDirectory.MAX_RESULTS)label(rows,"Showing up to 80 matches. Refine your search.",13,MUTED);};fill.run();search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){fill.run();}public void afterTextChanged(Editable e){}});});}catch(Exception e){runOnUiThread(()->{if(!isDestroyed()&&content==target){rows.removeAllViews();label(rows,"Device contacts unavailable. Saved people and native dialling remain available.",15,MUTED);}});}});
     }
-    private void messages(){base("Messages");label(content,"Correspondence · Local drafts",14,MUTED);if(!pendingDrafts.isEmpty())label(content,"Some draft changes are not saved yet.",14,ACCENT);action(content,"New person",null,this::newPerson);EditText search=field(content,"Find a person","",false);LinearLayout rows=column();content.addView(rows);Runnable fill=()->{rows.removeAllViews();try{String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);for(MessageStore.Person p:PhoneDirectory.ordered(messageStore().list(),closeContacts(),q)){boolean hasDraft=false;for(MessageStore.Route r:MessageStore.Route.values())if(!currentDraft(p.id,r).empty())hasDraft=true;action(rows,p.name,hasDraft?"Draft retained":routeLabel(p.preferred),()->person(p.id));}if(rows.getChildCount()==0)label(rows,q.isEmpty()?"No people saved. Add a person to prepare a message.":"No matching people.",15,MUTED);}catch(Exception ex){label(rows,"Saved correspondence could not be read. Existing data has been retained.",15,MUTED);}};fill.run();search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){fill.run();}public void afterTextChanged(Editable e){}});gap(content,12);action(content,"SMS / MMS / RCS","Open native messaging; RCS depends on account and carrier",()->open("Messages",()->{if(!launch(new Intent(Intent.ACTION_SENDTO,Uri.parse("smsto:"))))toast("No SMS application available.");},"com.google.android.apps.messaging","com.samsung.android.messaging"));action(content,"Open WhatsApp","Read and receive WhatsApp conversations",()->{if(!pkg("com.whatsapp"))toast("WhatsApp is not available.");});action(content,"Join FaceTime call","Invitation link only",this::faceTime);label(content,"Ordinary does not yet synchronise incoming conversations or delivery receipts. Messages are sent in the selected application.",13,MUTED);}
+    private void messages(){
+        base("Messages");label(content,"Correspondence · Local drafts",14,MUTED);
+        if(!pendingDrafts.isEmpty())label(content,"Some draft changes are not saved yet.",14,ACCENT);
+        action(content,"New person",null,this::newPerson);
+        try{
+            MessageStore.DirectorySnapshot snapshot=messageStore().directorySnapshot();
+            Map<String,EnumSet<MessageStore.Route>> retained=new HashMap<>();
+            for(MessageStore.Person p:snapshot.people()){
+                EnumSet<MessageStore.Route> routes=EnumSet.noneOf(MessageStore.Route.class);
+                for(MessageStore.Route r:MessageStore.Route.values()){
+                    MessageStore.Draft pending=pendingDrafts.get(draftKey(p.id,r));
+                    if(EverydayProjection.hasDraft(snapshot.hasDraft(p.id,r),pending==null?null:!pending.empty()))routes.add(r);
+                }
+                retained.put(p.id,routes);
+            }
+            Set<String> close=closeContacts();
+            EditText search=field(content,"Find a person","",false);search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(160)});
+            CheckBox draftsOnly=new CheckBox(this);draftsOnly.setText("Retained drafts only");draftsOnly.setTextSize(17*scale);draftsOnly.setTextColor(FG);draftsOnly.setMinHeight(dp(52));draftsOnly.setSoundEffectsEnabled(false);content.addView(draftsOnly);
+            label(content,"A retained draft may already have been sent in another application.",13,MUTED);
+            LinearLayout rows=column();content.addView(rows);
+            Runnable fill=()->{
+                rows.removeAllViews();String q=search.getText().toString().trim();
+                for(MessageStore.Person p:PhoneDirectory.ordered(snapshot.people(),close,q)){
+                    EnumSet<MessageStore.Route> routes=retained.get(p.id);
+                    if(draftsOnly.isChecked()){
+                        for(MessageStore.Route r:routes)action(rows,p.name,routeLabel(r)+(r==MessageStore.Route.IMESSAGE?" · Draft only, not connected":" · Resume retained draft"),()->compose(p.id,r));
+                    }else action(rows,p.name,routes.isEmpty()?routeLabel(p.preferred):"Draft retained",()->person(p.id));
+                }
+                if(rows.getChildCount()==0)label(rows,draftsOnly.isChecked()?"No matching retained drafts.":q.isEmpty()?"No people saved. Add a person to prepare a message.":"No matching people.",15,MUTED);
+            };
+            draftsOnly.setOnCheckedChangeListener((v,checked)->fill.run());
+            search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){fill.run();}public void afterTextChanged(Editable e){}});
+            fill.run();
+        }catch(Exception ex){label(content,"Saved correspondence could not be read. Existing data has been retained.",15,MUTED);}
+        gap(content,12);action(content,"SMS / MMS / RCS","Open native messaging; RCS depends on account and carrier",()->open("Messages",()->{if(!launch(new Intent(Intent.ACTION_SENDTO,Uri.parse("smsto:"))))toast("No SMS application available.");},"com.google.android.apps.messaging","com.samsung.android.messaging"));action(content,"Open WhatsApp","Read and receive WhatsApp conversations",()->{if(!pkg("com.whatsapp"))toast("WhatsApp is not available.");});action(content,"Join FaceTime call","Invitation link only",this::faceTime);label(content,"Ordinary does not yet synchronise incoming conversations or delivery receipts. Messages are sent in the selected application.",13,MUTED);
+    }
     private void newPerson(){base("Add person");EditText name=field(content,"Name","",false),number=field(content,"Phone number","",false);number.setInputType(android.text.InputType.TYPE_CLASS_PHONE);personName=name;personNumber=number;action(content,"Choose from device contacts","Select one phone number",this::pickContact);action(content,"Save person",null,()->{try{MessageStore.Person p=messageStore().add(name.getText().toString(),number.getText().toString(),MessageStore.Route.SMS);goBack();person(p.id);}catch(Exception ex){toast(ex instanceof IllegalArgumentException?ex.getMessage():"Could not save this person. Existing data is unchanged.");}});label(content,"Saved locally. The contact picker imports only the selected entry; changes do not synchronise automatically.",13,MUTED);}
     private void person(String id){base("Person "+id);try{MessageStore.Person p=messageStore().get(id);label(content,p.name,28,FG);label(content,p.phone,15,MUTED);rule(content);action(content,"Call","Continue in Android phone app",()->openDialNumber(p.phone));action(content,isClose(id)?"Remove from close contacts":"Add to close contacts","Directory shortcuts only; does not change Android notification rules",()->{toggleClose(id);person(id);});action(content,"Write message",routeLabel(p.preferred),()->compose(id,p.preferred));for(MessageStore.Route r:MessageStore.Route.values()){MessageStore.Draft d=currentDraft(id,r);action(content,routeLabel(r),r==MessageStore.Route.IMESSAGE?(!d.empty()?"Draft retained · Not connected":"Not connected · Draft only"):(!d.empty()?"Draft retained":"External composer"),()->compose(id,r));}action(content,"Preferred service",routeLabel(p.preferred),()->{new AlertDialog.Builder(this).setTitle("Preferred service").setItems(new String[]{"SMS / MMS","WhatsApp","iMessage (draft only)"},(dialog,w)->{try{messageStore().prefer(id,MessageStore.Route.values()[w]);person(id);}catch(Exception ex){toast("Preference not saved.");}}).setNegativeButton("Cancel",null).show();});gap(content,8);label(content,"COMPOSER HISTORY",12,MUTED);List<MessageStore.Handoff> h=messageStore().history(id);if(h.isEmpty())label(content,"No composer handoffs yet.",14,MUTED);for(MessageStore.Handoff x:h){label(content,routeLabel(x.route)+" · Composer opened"+(x.attachment?" · Attachment":""),15,FG);label(content,java.text.DateFormat.getDateTimeInstance().format(new Date(x.at))+" · Sending not verified",12,MUTED);rule(content);}action(content,"Remove person","Also removes local drafts and handoff history",()->new AlertDialog.Builder(this).setTitle("Remove "+p.name+"?").setMessage("This removes local Ordinary correspondence data only. Messages in other applications remain unchanged.").setNegativeButton("Keep",null).setPositiveButton("Remove",(d,w)->{if(!flushDrafts(true))return;try{messageStore().remove(id);if(isClose(id))toggleClose(id);goBack();toast("Person removed from Ordinary.");}catch(Exception ex){toast("Could not remove person.");}}).show());}catch(Exception ex){label(content,"This person could not be loaded. Saved data is retained.",15,MUTED);}}
     private ImportStore.Entry attachment(String id)throws java.io.IOException{if(id.isEmpty())return null;for(ImportStore.Entry e:ImportSession.store(this).list(null))if(e.id.equals(id))return e;return null;}
