@@ -11,7 +11,16 @@ import android.widget.Button;
 final class RelayUi {
     static int dp(Context c,float n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
     static GradientDrawable surface(Context c,int color){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,RelayDesign.RADIUS));return d;}
-    static void action(View v,String name){v.setMinimumHeight(dp(v.getContext(),RelayDesign.TOUCH));v.setFocusable(true);v.setSoundEffectsEnabled(false);v.setBackground(new RippleDrawable(ColorStateList.valueOf(RelayDesign.RIPPLE),null,surface(v.getContext(),Color.WHITE)));if(name!=null)v.setContentDescription(name);v.setAccessibilityDelegate(new View.AccessibilityDelegate(){@Override public void onInitializeAccessibilityNodeInfo(View host,AccessibilityNodeInfo info){super.onInitializeAccessibilityNodeInfo(host,info);info.setClassName(Button.class.getName());}});}
+    static void action(View v,String name){v.setMinimumHeight(dp(v.getContext(),RelayDesign.TOUCH));v.setFocusable(true);v.setSoundEffectsEnabled(false);v.setBackground(actionBackground(v.getContext()));if(name!=null)v.setContentDescription(name);v.setAccessibilityDelegate(new View.AccessibilityDelegate(){@Override public void onInitializeAccessibilityNodeInfo(View host,AccessibilityNodeInfo info){super.onInitializeAccessibilityNodeInfo(host,info);info.setClassName(Button.class.getName());}});}
+    /** A persistent focus outline, not just a transient touch ripple. */
+    private static RippleDrawable actionBackground(Context c){
+        android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
+        GradientDrawable focused=surface(c,Color.TRANSPARENT);
+        focused.setStroke(dp(c,2),RelayDesign.ACCENT);
+        states.addState(new int[]{android.R.attr.state_focused},focused);
+        states.addState(new int[]{},new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        return new RippleDrawable(ColorStateList.valueOf(RelayDesign.RIPPLE),states,surface(c,Color.WHITE));
+    }
     private static android.graphics.Bitmap grain;
     /** One small deterministic opaque tile; no asset decode or frame-by-frame noise. */
     static android.graphics.drawable.Drawable background(Context c,boolean textured){

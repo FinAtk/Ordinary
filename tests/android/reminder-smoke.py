@@ -32,6 +32,16 @@ def write(relative, data):
     # Paths below are fixed test paths, never derived from user input.
     adb("shell", "-T", f"run-as {PKG} sh -c 'cat > {relative}'", data=data)
 
+def replace_fixture_preferences(relative, data=None):
+    # Only explicit synthetic replacements after force-stop. Real restart and
+    # reboot checks must preserve Android's recovery files.
+    assert relative in ("shared_prefs/relay.xml", "shared_prefs/ordinary_reminder_alarm.xml"), "Unexpected fixture preference path"
+    shell("run-as", PKG, "rm", "-f", relative, relative + ".bak")
+    if data is not None:
+        write(relative, data)
+        assert shell("run-as", PKG, "cat", relative) == data.strip(), "Fixture preference readback mismatch"
+
+
 def store_payload(lines):
     payload="# ordinary-store-integrity-v1\n"+"\n".join(lines)+"\n"
     return payload+"# ordinary-sha256="+hashlib.sha256(payload.encode("ascii")).hexdigest()+"\n"
@@ -115,13 +125,13 @@ def fixture(at, recurrence_at, enabled=True, precise=True):
                      "done": str(done).lower()}.items():
             lines.append(prefix + k + "=" + v)
     write_store(lines)
-    write("shared_prefs/relay.xml",
+    replace_fixture_preferences("shared_prefs/relay.xml",
           '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>'
           '<map><boolean name="reminders.enabled" value="' + str(enabled).lower() + '" />'
           '<boolean name="reminders.precise" value="' + str(precise).lower() + '" />'
           '<set name="reminders.localEvents"><string>' + ids[3] + '</string></set></map>')
     # Clear only the test scheduler state, never real user data.
-    shell("run-as", PKG, "rm", "-f", "shared_prefs/ordinary_reminder_alarm.xml")
+    replace_fixture_preferences("shared_prefs/ordinary_reminder_alarm.xml")
 
 api = int(shell("getprop", "ro.build.version.sdk"))
 assert api in (29, 35), api
@@ -224,7 +234,7 @@ try:
         ET.SubElement(root,"string",name=name).text=value
     ET.SubElement(root,"long",name="outbox.created",value=str(current*1000))
     ET.SubElement(root,"long",name="token",value="10000")
-    write("shared_prefs/ordinary_reminder_alarm.xml",ET.tostring(root,encoding="unicode"))
+    replace_fixture_preferences("shared_prefs/ordinary_reminder_alarm.xml",ET.tostring(root,encoding="unicode"))
     assert not posted(), "Recovery fixture started with existing notification"
     start()
     wait_for(posted,"actual notification posted from interrupted delivery outbox")
@@ -299,11 +309,11 @@ try:
         ET.SubElement(root,"boolean",name=name,value="true")
     for k,v in {"title":"Earlier copy","body":"Edited details","when":local(edited_at)}.items():
         ET.SubElement(root,"string",name="draft."+original_id+"."+k).text=v
-    write("shared_prefs/relay.xml",ET.tostring(root,encoding="unicode"))
+    replace_fixture_preferences("shared_prefs/relay.xml",ET.tostring(root,encoding="unicode"))
     root=ET.Element("map")
     ET.SubElement(root,"string",name="ledger.v1").text=original_id+"|"+local(mark_at)
     ET.SubElement(root,"long",name="token",value="20000")
-    write("shared_prefs/ordinary_reminder_alarm.xml",ET.tostring(root,encoding="unicode"))
+    replace_fixture_preferences("shared_prefs/ordinary_reminder_alarm.xml",ET.tostring(root,encoding="unicode"))
     start()
     wait_for(lambda: scheduler("precise",original_at),"original reminder scheduled before edit")
     def ui():
@@ -408,7 +418,7 @@ try:
     root=ET.Element("map")
     ET.SubElement(root,"string",name="ledger.v1").text=orphan
     ET.SubElement(root,"long",name="token",value="30000")
-    write("shared_prefs/ordinary_reminder_alarm.xml",ET.tostring(root,encoding="unicode"))
+    replace_fixture_preferences("shared_prefs/ordinary_reminder_alarm.xml",ET.tostring(root,encoding="unicode"))
     assert state().get("ledger.v1")==orphan,"Orphan fixture not persisted"
     print("PASS orphan watermark planted against committed empty store",flush=True)
     start()
@@ -480,14 +490,19 @@ try:
                     ET.SubElement(root,"boolean",name=name,value="false")
                 for k,v in {"title":draft_title,"body":draft_body,"when":value}.items():
                     ET.SubElement(root,"string",name="draft."+record_id+"."+k).text=v
-                write("shared_prefs/relay.xml",ET.tostring(root,encoding="unicode"))
+                replace_fixture_preferences("shared_prefs/relay.xml",ET.tostring(root,encoding="unicode"))
                 root=ET.Element("map")
                 ET.SubElement(root,"string",name="ledger.v1").text=record_id+"|"+mark.isoformat(timespec="seconds")
                 ET.SubElement(root,"long",name="token",value="40000")
-                write("shared_prefs/ordinary_reminder_alarm.xml",ET.tostring(root,encoding="unicode"))
+                replace_fixture_preferences("shared_prefs/ordinary_reminder_alarm.xml",ET.tostring(root,encoding="unicode"))
                 dst_obs.checkpoint("fixture-written")
                 start()
                 dst_obs.checkpoint("after-start")
+                expected_mark=record_id+"|"+mark.isoformat(timespec="seconds")
+                snapshot=state()
+                assert snapshot.get("ledger.v1")==expected_mark, "DST fixture watermark did not survive startup"
+                assert int(snapshot.get("token","-1"))>=40000, "DST fixture token regressed"
+                assert shell("run-as",PKG,"cat","files/organiser/entries.properties")==before, "DST fixture store changed before editing"
                 tap("Organiser",scroll=True)
                 tap("Reminders",scroll=True)
                 tap(original_title,scroll=True)
