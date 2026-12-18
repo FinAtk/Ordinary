@@ -1,4 +1,47 @@
 # Ordinary — current status
+
+Snapshot: 18 December 2026. This is a source and existing-CI review, not owner acceptance of a new milestone or an APK release. The feature register, installation guide and source-linked review describe this snapshot; the historical decision log below is preserved.
+
+## Integrated development and test evidence
+
+- Default branch: `main`, `530194f6dca9f67bdf8528de22c2c385a2faec60` (older 0.8.5).
+- Active integrated source: `development/0.8.7`, `0d377cbf8e1ffea40694ba77ac04a2da68711600` (tree `b670d7334d4873a06bcca037078058fb167eb0c1`), after [#32](https://github.com/FinAtk/Ordinary/pull/32). Package `org.relay.home`, version `0.8.7-dev` / code 21; min API 29, compile/target 35.
+- Pre-alpha. No physical-device acceptance, full phone replacement, production-signed release or complete migration guarantee. Android 8/API 26 remains an experiment, not a supported target.
+
+| Existing run at integrated revision | Result |
+|---|---|
+| [SDK build](https://github.com/FinAtk/Ordinary/actions/runs/49079499671) | Pass; debug artifact recorded |
+| [Compatibility audit](https://github.com/FinAtk/Ordinary/actions/runs/49079499624) | Pass |
+| [Reminder runtime](https://github.com/FinAtk/Ordinary/actions/runs/49079499613) | Required API 29/35 workflow pass |
+| [Install and Home recovery](https://github.com/FinAtk/Ordinary/actions/runs/49079499689) | API 29 and 35 pass; experimental API 26 failure, non-gating |
+| Physical OEM and carrier operation | Not verified |
+
+Merged follow-ups include backup exclusions [#17](https://github.com/FinAtk/Ordinary/pull/17), reserve/outbox protection [#18](https://github.com/FinAtk/Ordinary/pull/18), refusal of imports that create new timed entries [#21](https://github.com/FinAtk/Ordinary/pull/21), bounded correspondence parser [#30](https://github.com/FinAtk/Ordinary/pull/30) and pure directory projection [#32](https://github.com/FinAtk/Ordinary/pull/32). These are specific safeguards, not complete transactional recovery or a security certification. In particular, new timed items remain deliberately refused on import; do not rely on Ordinary for critical alarms.
+
+## Independent review lanes — held
+
+| PR | Scope | State at review |
+|---|---|---|
+| [#28](https://github.com/FinAtk/Ordinary/pull/28) | Preboot observation | Held; not an accepted production change. Stage 5.3 remains held. |
+| [#31](https://github.com/FinAtk/Ordinary/pull/31) | Documentation and provenance | Held; existing reminder workflow failure is not resolved by this review. |
+| [#33](https://github.com/FinAtk/Ordinary/pull/33) | Organiser export destination verification | Held, not integrated. Real provider/grant behaviour remains unverified. |
+| [#34](https://github.com/FinAtk/Ordinary/pull/34) | Everyday interaction, directory, physical input and conservation candidate | Held, not integrated. Existing required API 29/35 checks passed at `a903641df1e2d7097b4f069357d127015e3f6a27`; API 26 launch timeout is experimental. |
+
+No permission to merge, rerun or mark a held PR ready is implied by these results. The documentation lane does not modify those candidates. See the [feature register](docs/PROJECT-REGISTER.md) for implementation tiers and [whole-project review](docs/reviews/2026-12-18-whole-project-review.md) for evidence and priorities.
+
+## Immediate boundaries
+
+Prioritise verified export/import and recovery, safe defaults, and device-specific validation before widening the feature surface. Native Android owns telephony, emergency handling, default Home, the permission model and protected provider interfaces. Keep a working primary phone and native alarms. No root, TLS interception, accessibility-based app manipulation, compulsory cloud or silent service replacement.
+
+For testing, follow [installation and recovery](docs/install.md), [compatibility](docs/compatibility.md) and [physical-device validation](docs/physical-device-validation.md). Obtain a revision-specific acceptance record before treating any later proposal as functional.
+
+---
+
+## Historical status and decision log (preserved)
+
+The entries below were recorded earlier in development. Their headings, dated claims, hashes and decisions are historical evidence; the snapshot above supersedes their descriptions of the *current* baseline. Owner approval boundaries remain binding.
+
+# Ordinary — current status
 8 December 2026. Accepted development baseline `d72441091f95eb943cca7cff051c10976023ce3e`. Pre-alpha; not production-ready. Step 2 remains accepted with a known HIGH-severity reminder reliability gap. Do not rely on Ordinary reminders for important events; keep native alarms/calendar alerts running independently during any spare-phone trial. This is the current status, known-gaps register and decision log; older milestone/issue comments remain historical. No merge or release claim.
 
 ## Implemented at accepted baseline
