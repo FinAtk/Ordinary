@@ -41,13 +41,26 @@ final class ImportStore {
         Entry e=new Entry(dir.getName(),p,new File(dir,"original"));
         if(!e.data.isFile()||e.size<0||e.data.length()!=e.size||!e.sha256.matches("[0-9a-f]{64}"))throw new IOException("Saved file is incomplete");return e;
     }
-    Entry copy(Source source,String name,String mime,String kind,long expected,BooleanSupplier cancel,LongConsumer progress) throws IOException {
+    ImportBudget newBatchBudget(){return ImportBudget.forBatch(staging);}
+    // Single-item callers remain bounded; batch callers must reuse their allowance.
+    Entry copy(Source source,String name,String mime,String kind,long expected,BooleanSupplier cancel,LongConsumer progress)throws IOException{
+        return copy(source,name,mime,kind,expected,cancel,progress,newBatchBudget());
+    }
+    Entry copy(Source source,String name,String mime,String kind,long expected,BooleanSupplier cancel,LongConsumer progress,ImportBudget budget) throws IOException {
         if(!kind.equals("files")&&!kind.equals("passes"))throw new IllegalArgumentException("Invalid category");
-        check(cancel);String id=UUID.randomUUID().toString();File tmp=new File(staging,id);ensure(tmp);File data=new File(tmp,"original");
+        check(cancel);budget.begin(expected);if(name!=null&&name.length()>4096||mime!=null&&mime.length()>256)throw new IOException("Source metadata too long");String id=UUID.randomUUID().toString();File tmp=new File(staging,id);ensure(tmp);File data=new File(tmp,"original");
         try {
             long count=0;MessageDigest inputDigest=digest();byte[] buf=new byte[128*1024];
             try(InputStream in=source.open();FileOutputStream out=new FileOutputStream(data)) {
-                if(in==null)throw new IOException("Source unavailable");int n;while((n=in.read(buf))!=-1){check(cancel);if(n==0)continue;out.write(buf,0,n);inputDigest.update(buf,0,n);count+=n;progress.accept(count);}out.getFD().sync();
+                if(in==null)throw new IOException("Source unavailable");int zeroReads=0;
+                while(true){
+                    check(cancel);int requested=budget.request(count,buf.length);int n=in.read(buf,0,requested);
+                    if(n==-1)break;
+                    if(n<0||n>requested)throw new IOException("Invalid source read");
+                    if(n==0){if(++zeroReads>=8)throw new IOException("Source made no progress");continue;}
+                    zeroReads=0;budget.received(count,n);check(cancel);budget.space(n);
+                    out.write(buf,0,n);inputDigest.update(buf,0,n);count+=n;progress.accept(count);
+                }out.getFD().sync();
             }
             check(cancel);if(expected>=0&&count!=expected)throw new IOException("Source size changed or transfer incomplete");
             String hash=hex(inputDigest.digest());MessageDigest outputDigest=digest();long read=0;
@@ -56,7 +69,7 @@ final class ImportStore {
             // Deduplicate only within a category, after actual bytes have been verified.
             for(Entry e:list(kind))if(e.sha256.equals(hash)&&e.name.equals(safeName(name))&&e.mime.equals(mime==null?"application/octet-stream":mime)&&matches(e,hash,cancel)){check(cancel);return e;}
             Properties p=new Properties();p.setProperty("name",safeName(name));p.setProperty("mime",mime==null?"application/octet-stream":mime);p.setProperty("kind",kind);p.setProperty("size",Long.toString(count));p.setProperty("sha256",hash);
-            try(FileOutputStream out=new FileOutputStream(new File(tmp,"metadata"))){p.store(out,"RELAY local copy");out.getFD().sync();}
+            budget.space(8192);try(FileOutputStream out=new FileOutputStream(new File(tmp,"metadata"))){p.store(out,"RELAY local copy");out.getFD().sync();}
             check(cancel);File dest=new File(complete,id);Files.move(tmp.toPath(),dest.toPath(),StandardCopyOption.ATOMIC_MOVE);return read(dest);
         } finally {if(tmp.exists())erase(tmp);}
     }
