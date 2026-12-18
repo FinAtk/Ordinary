@@ -4,9 +4,9 @@ Ordinary is a portable Android application and optional home launcher, not a ROM
 
 ## Version targets
 
-- Current configured minimum: Android 10 (API 29). Installation and runtime support remain unverified until SDK builds and emulator/device tests pass.
-- Next compatibility target: Android 8.0 (API 26), then evaluate Android 7 and 6 (API 24/23) if dependency, maintenance and security trade-offs justify it. These are targets, not supported versions.
-- Keep compile/target SDK current independently of minSdk. Use supported public APIs, guarded newer APIs and AndroidX or core-library desugaring where justified. Do not suppress NewApi lint errors simply to lower minSdk.
+- Current configured minimum: Android 10 (API 29); compile and target API 35. At the integrated 18 December revision, API 29 and 35 AOSP installation/recovery and required reminder runs passed. See [STATUS](../STATUS.md). Physical/OEM qualification remains open.
+- API 26 is an explicit experimental build (`-PcompatMinSdk=26`), not a supported installation path. Its current experimental install row failed. No API 23/24 expansion or minimum-version reduction is proposed for acceptance without a separate maintenance/security decision.
+- Evaluate newer Android releases and target/compile upgrades independently; API 36 and later are not qualified by API 35 results. Use supported public APIs, guarded newer APIs and AndroidX where justified. Do not suppress NewApi lint errors simply to lower minSdk.
 - Older unpatched devices may be useful as offline organisers or development devices but must not be represented as suitable for secure payments or primary communications.
 
 ## Platform scope

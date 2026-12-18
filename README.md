@@ -8,9 +8,18 @@ Formerly developed under the name RELAY. The existing Android package ID and dat
 
 Ordinary is an experimental open-source Android interaction environment for communication, everyday organisation and practical utilities. It aims to support deliberate use, not engagement, while preserving stock Android's security, accessibility and emergency services.
 
+## Start here
+
+- [Install Ordinary on a spare Android device](docs/install.md) — verified development revision, APK download, source build, signing, recovery and removal.
+- [Current status and validation evidence](STATUS.md) — exact revisions and test boundaries.
+- [Feature register](docs/PROJECT-REGISTER.md) — what exists, what is awaiting review, what requires external services, and what is still only proposed.
+- [Whole-project review](docs/reviews/2026-12-18-whole-project-review.md) — design, security, performance and the order of work.
+
+The default branch (`main`) is the older 0.8.5 source baseline. The active development branch is [development/0.8.7](https://github.com/FinAtk/Ordinary/tree/development/0.8.7); use the exact tested revision in the installation guide rather than assuming the default branch or an arbitrary draft is current. There is no production-signed installation package established by this review.
+
 ## Current status
 
-Ordinary is pre-alpha, not a production-ready phone or replacement Android OS. See [STATUS.md](STATUS.md) for the accepted revision, source capabilities, test results, active work, known gaps and maintainer decisions. Historical README and milestone evidence does not supersede that register. Android 10/API 29 is the minimum compatibility target; API 26 is experimental, not supported. Compatibility alone does not establish a device's security or carrier/emergency readiness: use supported stock hardware with an appropriate security-patch posture for any real trial. No physical-device or daily-driver acceptance claim. Keep a working native launcher and primary communications device available during controlled tests.
+Ordinary is pre-alpha, not a production-ready phone or replacement Android OS. See [STATUS.md](STATUS.md) for the current integrated development baseline, source capabilities, test results, active work, known gaps and maintainer decisions. Historical README and milestone evidence does not supersede that register. Android 10/API 29 is the minimum compatibility target; API 26 is experimental, not supported. Compatibility alone does not establish a device's security or carrier/emergency readiness: use supported stock hardware with an appropriate security-patch posture for any real trial. No physical-device or daily-driver acceptance claim. Keep a working native launcher and primary communications device available during controlled tests.
 
 ## Design principles
 
@@ -32,7 +41,7 @@ New timed items (reminders and calendar events) cannot be imported yet; existing
 
 ## Build and test
 
-Prerequisites: JDK 17, Android SDK Platform 35, Gradle 8.9 (AGP 8.7.3). Minimum Android 10 (API 29).
+Follow the [complete installation guide](docs/install.md) before selecting a revision or installing an APK. Prerequisites: JDK 17, Android SDK Platform 35, Gradle 8.9 (AGP 8.7.3). Minimum Android 10 (API 29).
 
 Windows PowerShell: `powershell -ExecutionPolicy Bypass -File .\build.ps1` (downloads Gradle if necessary and verifies its checksum).
 
@@ -46,7 +55,7 @@ A passing SDK build is not proof of platform or hardware behaviour. Follow the [
 
 ## Project documentation
 
-The maintainer's ordered development priorities supersede the historical roadmap. See [development review](docs/reviews/2026-12-03.md), [roadmap](docs/ROADMAP.md), [design research](docs/DESIGN-RESEARCH.md), [design system](docs/DESIGN-SYSTEM.md), [native foundations](docs/NATIVE-FOUNDATIONS.md), [messaging](docs/MESSAGING.md), [domestic controls](docs/DOMESTIC-CONTROLS.md), and [0.8.5 changes](docs/CHANGES-0.8.5.md). Earlier design records are historical and may not reflect current implementation. See [contributing](CONTRIBUTING.md) and [security](SECURITY.md).
+The [feature register](docs/PROJECT-REGISTER.md) and [current roadmap](docs/ROADMAP.md) supersede historical feature claims; maintainer decisions and acceptance boundaries remain binding. See [development review](docs/reviews/2026-12-03.md), [roadmap](docs/ROADMAP.md), [design research](docs/DESIGN-RESEARCH.md), [design system](docs/DESIGN-SYSTEM.md), [native foundations](docs/NATIVE-FOUNDATIONS.md), [messaging](docs/MESSAGING.md), [domestic controls](docs/DOMESTIC-CONTROLS.md), and [0.8.5 changes](docs/CHANGES-0.8.5.md). Earlier design records are historical and may not reflect current implementation. See [contributing](CONTRIBUTING.md) and [security](SECURITY.md).
 
 ## Licence and acknowledgements
 
